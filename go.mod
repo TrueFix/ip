@@ -3,7 +3,7 @@ module github.com/TrueFix/myip
 go 1.27.5
 
 require (
-	github.com/gofrs/flock v0.13.1
+	github.com/gofrs/flock v0.13.2
 	github.com/maxmind/geoipupdate/v8 v8.0.0
 	github.com/maxmind/mmdbwriter v1.2.0
 	github.com/oschwald/maxminddb-golang v1.13.1
