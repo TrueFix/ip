@@ -87,7 +87,7 @@ func TestLinksFollowEachRequest(t *testing.T) {
 		if err := json.Unmarshal(w.Body.Bytes(), &response); err != nil {
 			t.Fatal(err)
 		}
-		if response.Readme != origin+"/docs" || response.Flag.Image == nil || *response.Flag.Image != origin+"/flags/in.svg" {
+		if response.Readme == nil || *response.Readme != origin+"/docs" || response.Flag.Image == nil || *response.Flag.Image != origin+"/flags/in.svg" {
 			t.Fatalf("request-specific links incorrect: %+v", response)
 		}
 	}

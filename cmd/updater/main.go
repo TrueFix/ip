@@ -27,6 +27,10 @@ func main() {
 		fmt.Println(buildinfo.String())
 		return
 	}
+	if err := config.LoadDotEnv(".env"); err != nil {
+		slog.Error("invalid configuration", "error", err)
+		os.Exit(1)
+	}
 	if *status {
 		r, err := config.LoadRuntime()
 		if err != nil {
@@ -50,7 +54,7 @@ func main() {
 		slog.Error("invalid updater configuration", "error", err)
 		os.Exit(1)
 	}
-	u := updater.Updater{Dir: c.DataDir, Provider: c.Provider, ConfigFile: c.ConfigFile, AccountID: c.AccountID, LicenseKey: c.LicenseKey, IPInfoToken: c.IPInfoToken}
+	u := updater.Updater{Dir: c.DataDir, Provider: c.Provider, ConfigFile: c.ConfigFile, AccountID: c.AccountID, LicenseKey: c.LicenseKey, IPInfoToken: c.IPInfoToken, SecurityLists: c.SecurityLists}
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
 	defer stop()
 	for {
@@ -68,11 +72,7 @@ func main() {
 			}
 			return
 		}
-		delay := c.Interval
-		if err != nil {
-			delay = 15 * time.Minute
-		}
-		timer := time.NewTimer(delay)
+		timer := time.NewTimer(nextDelay(c.Interval, err, u.Reused))
 		select {
 		case <-ctx.Done():
 			timer.Stop()
@@ -80,4 +80,16 @@ func main() {
 		case <-timer.C:
 		}
 	}
+}
+
+// nextDelay retries failures soon. A run that kept a supplementary file did
+// publish a snapshot, so it retries hourly to limit rewriting and reloading.
+func nextDelay(interval time.Duration, err error, reused bool) time.Duration {
+	if err != nil {
+		return 15 * time.Minute
+	}
+	if reused {
+		return min(interval, time.Hour)
+	}
+	return interval
 }

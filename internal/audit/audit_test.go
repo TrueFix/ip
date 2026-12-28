@@ -8,6 +8,19 @@ import (
 	"github.com/TrueFix/myip/internal/inventory"
 )
 
+func TestFileURI(t *testing.T) {
+	for path, want := range map[string]string{
+		"/data/state.sqlite":               "file:///data/state.sqlite?mode=ro",
+		"/my data?/state.sqlite":           "file:///my%20data%3F/state.sqlite?mode=ro",
+		"C:/Users/me/data/state.sqlite":    "file:///C:/Users/me/data/state.sqlite?mode=ro",
+		"//server/share/myip/state.sqlite": "file:////server/share/myip/state.sqlite?mode=ro",
+	} {
+		if got := fileURI(path, "mode=ro"); got != want {
+			t.Errorf("%s: got %s, want %s", path, got, want)
+		}
+	}
+}
+
 func TestAuditHistoryAndCrashRecovery(t *testing.T) {
 	dir := t.TempDir()
 	db, err := Open(dir)

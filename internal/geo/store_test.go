@@ -55,6 +55,15 @@ func TestFixtureLookup(t *testing.T) {
 	if r.Connection.ISP != nil || r.Connection.Domain != nil {
 		t.Fatal("fabricated network fields")
 	}
+	if r.AccuracyRadius == nil || *r.AccuracyRadius != 10 || r.RegisteredCountryCode == nil || *r.RegisteredCountryCode != "US" || r.RegisteredCountry == nil || *r.RegisteredCountry != "United States" {
+		t.Fatal("accuracy radius or registered country missing")
+	}
+	if r.TimezoneFromMap || r.Security != (Security{}) || r.Timings.ListsCalled {
+		t.Fatal("timezone replaced or security reported without lists")
+	}
+	if r, err := s.Lookup(netip.MustParseAddr("1.128.0.1")); err != nil || r.Connection.Network == nil || *r.Connection.Network != "1.128.0.0/11" {
+		t.Fatalf("wrong network: %+v %v", r.Connection, err)
+	}
 	if !s.Ready() {
 		t.Fatal("not ready")
 	}
@@ -232,8 +241,8 @@ func TestEnrich(t *testing.T) {
 	if r.CallingCode == nil || *r.CallingCode != "91" || r.Flag.Emoji == nil || *r.Flag.Emoji != "🇮🇳" || r.Capital == nil || *r.Capital != "New Delhi" {
 		t.Fatalf("bad enrichment: %+v", r)
 	}
-	if r.Timezone.UTC == nil || *r.Timezone.UTC != "+05:30" {
-		t.Fatal("wrong offset")
+	if r.Timezone.UTC == nil || *r.Timezone.UTC != "+05:30" || *r.Timezone.CurrentTime != "2026-01-01T05:30:00+05:30" {
+		t.Fatal("wrong offset or current time")
 	}
 	for _, month := range []time.Month{time.January, time.July} {
 		r := Response{Timezone: Timezone{ID: str("America/New_York")}}
@@ -410,6 +419,78 @@ func TestValidReplacementRecoversFailedLoadedIntegrity(t *testing.T) {
 	}
 	loaded, _, _ := s.Stats()
 	if loaded.Version != m.Version {
+		t.Fatal("replacement not loaded")
+	}
+}
+
+func TestSupersededSnapshotRemovalIsNotAnIntegrityFailure(t *testing.T) {
+	s := inventoriedFixtureStore(t)
+	m, _, _ := s.Stats()
+	old := m.Version
+	m.Version = "replacement"
+	b, err := json.Marshal(m)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Publish the replacement and clean up the old snapshot while the loaded one
+	// is due for verification.
+	if err := os.Rename(filepath.Join(s.dir, old), filepath.Join(s.dir, m.Version)); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(s.dir, "current.json"), b, 0644); err != nil {
+		t.Fatal(err)
+	}
+	s.integrityAt = time.Now().Add(-7 * time.Hour)
+	stop, done, started := make(chan struct{}), make(chan error, 1), make(chan struct{})
+	go func() {
+		var failure error
+		for first := true; ; first = false {
+			if _, err := s.Lookup(netip.MustParseAddr("81.2.69.142")); err != nil {
+				failure = err
+			}
+			if first {
+				close(started)
+			}
+			select {
+			case <-stop:
+				done <- failure
+				return
+			default:
+			}
+		}
+	}()
+	<-started
+	err = s.Reload()
+	close(stop)
+	if lookupErr := <-done; err != nil || lookupErr != nil {
+		t.Fatalf("snapshot swap interrupted service: reload=%v lookup=%v", err, lookupErr)
+	}
+	if loaded, _, _ := s.Stats(); loaded.Version != m.Version {
+		t.Fatal("replacement not loaded")
+	}
+}
+
+func TestPublicationDuringVerification(t *testing.T) {
+	s := inventoriedFixtureStore(t)
+	m, _, _ := s.Stats()
+	old := m.Version
+	m.Version = "replacement"
+	b, err := json.Marshal(m)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Rename(filepath.Join(s.dir, old), filepath.Join(s.dir, m.Version)); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(s.dir, "current.json"), b, 0644); err != nil {
+		t.Fatal(err)
+	}
+	s.integrityAt = time.Now().Add(-7 * time.Hour)
+	// Enter after Reload's manifest check, as if publication happened just then.
+	if err := s.verifyLoaded(); err != nil || !s.Ready() {
+		t.Fatalf("concurrent publication marked service unhealthy: %v", err)
+	}
+	if loaded, _, _ := s.Stats(); loaded.Version != m.Version {
 		t.Fatal("replacement not loaded")
 	}
 }

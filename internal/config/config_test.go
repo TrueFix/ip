@@ -9,7 +9,7 @@ import (
 
 func clean(t *testing.T) {
 	t.Helper()
-	for _, key := range []string{"DATA_DIR", "GEOIP_PROVIDER", "UPDATE_INTERVAL", "MAXMIND_ACCOUNT_ID", "MAXMIND_LICENSE_KEY", "MAXMIND_ACCOUNT_ID_FILE", "MAXMIND_LICENSE_KEY_FILE", "GEOIPUPDATE_CONFIG_FILE", "IPINFO_ENABLED", "IPINFO_TOKEN", "IPINFO_TOKEN_FILE", "ISP_FROM_ASN"} {
+	for _, key := range []string{"DATA_DIR", "GEOIP_PROVIDER", "UPDATE_INTERVAL", "MAXMIND_ACCOUNT_ID", "MAXMIND_LICENSE_KEY", "MAXMIND_ACCOUNT_ID_FILE", "MAXMIND_LICENSE_KEY_FILE", "GEOIPUPDATE_CONFIG_FILE", "IPINFO_ENABLED", "IPINFO_TOKEN", "IPINFO_TOKEN_FILE", "ISP_FROM_ASN", "SECURITY_LISTS"} {
 		t.Setenv(key, "")
 	}
 }
@@ -108,6 +108,20 @@ func TestSecretFilesAndConflicts(t *testing.T) {
 	_, err = LoadUpdater()
 	if err == nil || strings.Contains(err.Error(), "private-value") {
 		t.Fatal("conflict accepted or secret leaked")
+	}
+}
+func TestSecurityListsSetting(t *testing.T) {
+	clean(t)
+	t.Setenv("GEOIP_PROVIDER", "dbip")
+	for value, want := range map[string]bool{"": true, "true": true, "false": false} {
+		t.Setenv("SECURITY_LISTS", value)
+		if c, err := LoadUpdater(); err != nil || c.SecurityLists != want {
+			t.Errorf("%q: got %v %v, want %v", value, c.SecurityLists, err, want)
+		}
+	}
+	t.Setenv("SECURITY_LISTS", "maybe")
+	if _, err := LoadUpdater(); err == nil || !strings.Contains(err.Error(), "SECURITY_LISTS") {
+		t.Errorf("invalid value accepted: %v", err)
 	}
 }
 func TestDBIPDoesNotRequireOrReadMaxMindSecrets(t *testing.T) {

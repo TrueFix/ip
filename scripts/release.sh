@@ -11,6 +11,10 @@ case "$revision" in *[!0-9a-fA-F]*)
 esac
 date=${BUILD_DATE:-$(date -u +%Y-%m-%dT%H:%M:%SZ)}
 flags="-s -w -X github.com/TrueFix/myip/internal/buildinfo.Version=$version -X github.com/TrueFix/myip/internal/buildinfo.Revision=$revision -X github.com/TrueFix/myip/internal/buildinfo.BuildDate=$date"
+if [ ! -f internal/docsite/build/index.html ]; then
+    echo 'Build the documentation website first: make site' >&2
+    exit 1
+fi
 mkdir -p dist
 scratch=$(mktemp -d "dist/.release-$version.XXXXXX")
 trap 'rm -rf "$scratch"' EXIT

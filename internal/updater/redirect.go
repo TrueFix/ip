@@ -63,6 +63,10 @@ func safeDownloadRedirect(req *http.Request, origin *url.URL, token string) erro
 			allowed = true
 		}
 	}
+	if originalHost == "updates.maxmind.com" {
+		// The only host documented at https://dev.maxmind.com/geoip/updating-databases.
+		allowed = allowed || host == "mm-prod-geoip-databases.a2649acb697e2c09b632799562c076f2.r2.cloudflarestorage.com"
+	}
 	if !allowed {
 		return errors.New("unapproved database download redirect host")
 	}

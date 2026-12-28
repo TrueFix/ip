@@ -24,8 +24,20 @@ class DocumentationTest(unittest.TestCase):
                                    for heading in headings]
                         self.assertIn(anchor, anchors, "Broken heading anchor")
 
+    def test_every_address_list_is_documented(self):
+        code = (ROOT / "internal/inventory/files.go").read_text()
+        block = re.search(r"var ListURLs = map\[string\]string\{(.*?)\n\}", code, re.S)
+        urls = re.findall(r'"(https://[^"]+)"', block.group(1))
+        self.assertTrue(urls)
+        for document in ("docs/REFERENCE.md", "THIRD_PARTY.md"):
+            text = (ROOT / document).read_text()
+            for url in urls:
+                with self.subTest(document=document, url=url):
+                    self.assertIn(url, text)
+        website = (ROOT / "site/src/content/lists.ts").read_text()
+        self.assertCountEqual(re.findall(r"url: '([^']+)'", website), urls)
+
     def test_llm_guide_exists(self):
         guide = (ROOT / "llms.txt").read_text()
-        for required in ("docs/ENVIRONMENT.md", "RATELIMIT_ENABLE=false",
-                         "RATE_LIMIT_RPM=0", "github.com/TrueFix/myip"):
+        for required in ("docs/ENVIRONMENT.md", "github.com/TrueFix/myip"):
             self.assertIn(required, guide)

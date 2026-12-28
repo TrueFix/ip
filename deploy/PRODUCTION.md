@@ -10,12 +10,14 @@ adds resource limits, dropped capabilities and mounted-secret support.
 - Configure HTTPS, a firewall and an ingress that sanitizes forwarded headers.
   Trust only the actual proxy CIDRs; optionally restrict `ALLOWED_HOSTS`.
 - Keep port **9090 private**; it has no authentication. Bypass CDN caching for
-  API responses. Apply edge protection even when application limits are enabled.
-  Verify aggregate/prefix admission limits: rotating IPv6 /64s can exhaust the
-  app's client table. The Nginx example includes optional aggregate limiting.
+  API responses. myip has no built-in rate limiting, so enforce per-client and
+  aggregate limits at ingress; the Nginx example includes both, commented out.
 - Supply provider credentials only to the updater. Prefer mounted `_FILE`
   secrets; never commit `.env`, credentials or database snapshots. Rotate any
   disclosed key. See [secret permissions](../docs/REFERENCE.md#maxmind-default-provider).
+- If you filter outbound traffic, allow the updater to reach its data providers and
+  the [address list hosts](../docs/REFERENCE.md#address-lists), or set
+  `SECURITY_LISTS=false`.
 - Run one updater per data volume. Use a local filesystem with working locks;
   distributed filesystems require separate verification.
 - Review [data licenses](../THIRD_PARTY.md), including attribution, refresh and
@@ -40,20 +42,8 @@ docker compose exec updater updater --status
 ```
 
 Also test your public HTTPS origin: flag/docs URLs, spoofed forwarding headers,
-direct-origin restrictions and `429`/`Retry-After` behavior. Do not load-test a
+direct-origin restrictions and your proxy's rate limits. Do not load-test a
 public endpoint without authorization.
-
-## Rate limiting
-
-| Variable | Default | Effect |
-| --- | --- | --- |
-| `RATELIMIT_ENABLE` | `true` | `false` bypasses all built-in limits and client tracking |
-| `RATE_LIMIT_RPM` | `300` | Rolling-minute budget; `0` rejects rate-limited requests when enabled |
-
-Changes to `.env` need `docker compose up -d`, not just a container restart.
-Limits are per-process memory budgets, reset on restart and are not shared
-between replicas. Edge limits remain independent. See the
-[complete settings](../docs/ENVIRONMENT.md#5-rate-limiting--no-authentication).
 
 ## Updates and rollback
 
@@ -63,6 +53,13 @@ Keep the same deployment directory and data volume. Do **not** use
 Record the deployed image digest, provider and configuration. To roll back code,
 set both Compose `image:` entries to the previously verified release and run
 `docker compose up -d`. Check SQLite/manifest compatibility before downgrading.
+
+**v1.0.0 and older cannot read snapshots that contain address lists.** Before
+rolling back to them, set `SECURITY_LISTS=false`, run `docker compose up -d` and
+wait for `database update check completed` in the updater log. Otherwise the API
+returns `503` until the older updater has published a snapshot of its own.
+Compose files from those releases do not forward this setting, so download the
+current file first if yours lacks the `SECURITY_LISTS` line.
 
 Failed updates retain the previous published snapshot. A leftover updater lock
 filename is normal; never delete it to bypass an active writer. Back up
@@ -114,8 +111,11 @@ The [target manifest](../scripts/release-targets.txt) is authoritative. Linux
 binaries are CGO-disabled/static and do not need distro-specific libc packages,
 but still need compatible hardware and supported kernels. macOS/Windows builds
 are not notarized/Authenticode-signed. Cross-builds are not native runtime tests.
-Raw API binaries need a provisioned snapshot and a separate updater process;
-native MaxMind updates also require the official `geoipupdate` executable.
+Raw API binaries fetch databases once at startup, except on MIPS and big-endian
+ppc64, which need a provisioned snapshot. They do not update on a schedule, so
+restart them or run a separate updater. Only the legacy
+`GEOIPUPDATE_CONFIG_FILE` needs the official `geoipupdate` executable. With a separate updater, set
+`UPDATE_ON_START=false` and keep credentials out of the API's environment.
 
 Version metadata is available through `--version`, `/docs` and
 `myip_build_info`. Build locally with `make build VERSION=v1.0.0`.

@@ -13,8 +13,8 @@ go run github.com/rhysd/actionlint/cmd/actionlint@latest .github/workflows/publi
 git diff --check
 ```
 
-`make check` runs the secret/data tracking guard, Go race tests, `go vet`, Python
-tests and Compose validation. `make audit` scans both the application and the
+`make check` runs the secret/data tracking guard, Go race tests, `go vet`, a
+32-bit build, Python tests and Compose validation. `make audit` scans both the application and the
 separately built official `geoipupdate` command using the pinned vulnerability checker.
 Compose validation does not require a running daemon; container checks do.
 
@@ -56,9 +56,9 @@ MYIP_TEST_IPINFO_FILE=/path/to/IPinfo.mmdb \
 
 | Area | What tests exercise |
 | --- | --- |
-| Geo data | Whole-record fallback, ASN agreement, region codes, timezones, null fields and attribution |
-| HTTP | IPv4/IPv6, request-origin URLs, spoofed proxy headers, readiness and private metrics |
-| Rate limiting | Rolling RPM/RPS, explicit disable switch, zero budget, IPv6 /64 grouping and bounded clients |
+| Geo data | Whole-record fallback, ASN agreement, region names and codes, timezones, currencies, null fields and attribution |
+| Address lists | Parsing, rejection of broken lists, published copies kept during outages, missing lists, IPv6 coverage and the off switch |
+| HTTP | IPv4/IPv6, error codes, request-origin URLs, spoofed proxy headers, readiness and private metrics |
 | Updates | Conditional downloads, corrupt-cache repair, atomic publication, locking and failure preservation |
 | Integrity/audits | SHA-256 inventory, reload failures, audit recovery and bounded history |
 | Deployment | Required credentials, credential isolation, environment forwarding and release targets |
@@ -74,7 +74,6 @@ go run ./cmd/bench -ip 8.8.8.8 -n 10000 -all-sources=false
 go run ./cmd/bench -ip 1.1.1.1 -n 10000 -all-sources=false
 go run ./cmd/bench -ip 2401:4900:1ca2:48ff:5516:e857:6908:1227 -n 10000 -all-sources=false
 go test ./internal/geo -run '^$' -bench '^BenchmarkEnrichMixed' -benchmem -count=5 -cpu=4
-go test ./internal/httpapi -run '^$' -bench '^BenchmarkLimiterParallel' -benchmem -count=3 -cpu=4
 ```
 
 Omit `-all-sources=false` to force probes of all three providers; that mode needs
@@ -82,14 +81,13 @@ a MaxMind + DB-IP + IPinfo snapshot. Results are warm, serial, single-IP lookup
 timings, not HTTP throughput or internet latency. Do not benchmark with `-race`.
 
 README lookup measurements used Linux amd64, Ryzen 7 5800XT (16 logical CPUs),
-Go 1.27.3, the locally downloaded MaxMind/DB-IP/IPinfo snapshot, default 1,000
-warm-ups and three runs per IP. Reported p50/p95/p99 are the median of each run's
-percentile. No provider downloads occur during benchmarking. Data coverage and
+Go 1.27.5, the locally downloaded MaxMind/DB-IP/IPinfo snapshot with address
+lists, default 1,000 warm-ups and three runs per IP. Reported p50/p95/p99 are the
+median of each run's percentile. No provider downloads occur during benchmarking. Data coverage and
 machine load affect results; repeat on deployment hardware.
 
 Enrichment-only results used five runs at `-cpu=4`, comparing the previous model
 with precomputed borders/flags and a 512-entry timezone cache. Parallel benchmark
-ns/op measures aggregate operation throughput, not request latency. Limiter
-microbenchmarks include synthetic clocks and rejection paths; do not present
-them as accepted HTTP-request capacity. Capacity/reload claims require a separate
-mixed-IP HTTP load test with successful responses, 429s and memory tracked separately.
+ns/op measures aggregate operation throughput, not request latency.
+Capacity/reload claims require a separate mixed-IP HTTP load test with successful
+responses and memory tracked separately.

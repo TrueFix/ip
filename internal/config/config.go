@@ -50,6 +50,7 @@ type Updater struct {
 	Runtime
 	AccountID, LicenseKey, ConfigFile string
 	IPInfoToken                       string
+	SecurityLists                     bool
 	Interval                          time.Duration
 }
 
@@ -88,6 +89,10 @@ func LoadUpdater() (Updater, error) {
 	c.Interval, err = time.ParseDuration(Env("UPDATE_INTERVAL", "24h"))
 	if err != nil || c.Interval < time.Hour {
 		return c, errors.New("UPDATE_INTERVAL must be at least 1h")
+	}
+	c.SecurityLists, err = strconv.ParseBool(Env("SECURITY_LISTS", "true"))
+	if err != nil {
+		return c, errors.New("SECURITY_LISTS must be true or false")
 	}
 	if c.Provider == "dbip" {
 		return c, nil

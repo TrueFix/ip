@@ -186,17 +186,15 @@ func TestUpdaterLockExcludesConcurrentWriters(t *testing.T) {
 func TestMissingFallbackCacheIsRedownloaded(t *testing.T) {
 	u := Updater{Dir: t.TempDir()}
 	calls := 0
-	u.Client = &http.Client{Transport: transportFunc(func(r *http.Request) (*http.Response, error) {
-		calls++
-		var b bytes.Buffer
-		z := gzip.NewWriter(&b)
-		_, _ = z.Write([]byte("fresh database"))
-		_ = z.Close()
-		return &http.Response{StatusCode: 200, Body: io.NopCloser(bytes.NewReader(b.Bytes())), Header: make(http.Header)}, nil
-	})}
+	u.Client = dbipClient(t, func(string) int { calls++; return http.StatusOK })
 	destination := t.TempDir()
-	current := geo.Manifest{Version: "maxmind-missing", Provider: "maxmind", Hybrid: true, DBIPMonth: "2026-11"}
-	if err := u.prepareFallback(context.Background(), destination, current, "2026-11"); err != nil {
+	u.tracking = newTracking(u.Dir, destination, geo.Manifest{Version: "maxmind-missing", Provider: "maxmind", Hybrid: true, Files: []inventory.File{
+		{Provider: "dbip", Edition: "city", Path: "dbip/City.mmdb"}, {Provider: "dbip", Edition: "asn", Path: "dbip/ASN.mmdb"},
+	}})
+	if err := os.Mkdir(filepath.Join(destination, "dbip"), 0755); err != nil {
+		t.Fatal(err)
+	}
+	if err := u.downloadFallback(context.Background(), filepath.Join(destination, "dbip"), "2026-11"); err != nil {
 		t.Fatal(err)
 	}
 	if calls != 2 {
@@ -204,37 +202,6 @@ func TestMissingFallbackCacheIsRedownloaded(t *testing.T) {
 	}
 }
 
-func TestTemporaryMaxMindConfiguration(t *testing.T) {
-	t.Setenv("TMPDIR", t.TempDir())
-	u := Updater{AccountID: "123", LicenseKey: "test-token"}
-	path, cleanup, err := u.maxmindConfig()
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer cleanup()
-	info, err := os.Stat(path)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if info.Mode().Perm() != 0600 {
-		t.Fatal("secret file not private")
-	}
-	b, err := os.ReadFile(path)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if !strings.Contains(string(b), "AccountID 123\n") || !strings.Contains(string(b), "EditionIDs GeoLite2-City GeoLite2-ASN\n") {
-		t.Fatal("bad generated configuration")
-	}
-	cleanup()
-	if _, err := os.Stat(path); !os.IsNotExist(err) {
-		t.Fatal("temporary credentials not removed")
-	}
-	u.LicenseKey = "bad\nEditionIDs bad"
-	if _, _, err := u.maxmindConfig(); err == nil {
-		t.Fatal("configuration injection accepted")
-	}
-}
 func TestDownload(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		z := gzip.NewWriter(w)

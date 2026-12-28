@@ -17,13 +17,25 @@ import (
 
 func writeIPInfoFixture(t *testing.T, path string, asn uint) {
 	t.Helper()
-	tree, err := mmdbwriter.New(mmdbwriter.Options{DatabaseType: "ipinfo_lite", IPVersion: 6, Description: map[string]string{"en": "Synthetic network fixture"}})
+	writeFixture(t, path, "ipinfo_lite", map[string]mmdbtype.DataType{
+		"81.2.69.0/24": mmdbtype.Map{"asn": mmdbtype.String("AS" + strconv.FormatUint(uint64(asn), 10)), "as_name": mmdbtype.String("Test Network"), "as_domain": mmdbtype.String("network.example")},
+	})
+}
+
+func writeFixture(t *testing.T, path, databaseType string, records map[string]mmdbtype.DataType) {
+	t.Helper()
+	tree, err := mmdbwriter.New(mmdbwriter.Options{DatabaseType: databaseType, IPVersion: 6, Description: map[string]string{"en": "Synthetic network fixture"}})
 	if err != nil {
 		t.Fatal(err)
 	}
-	_, network, _ := net.ParseCIDR("81.2.69.0/24")
-	if err := tree.Insert(network, mmdbtype.Map{"asn": mmdbtype.String("AS" + strconv.FormatUint(uint64(asn), 10)), "as_name": mmdbtype.String("Test Network"), "as_domain": mmdbtype.String("network.example")}); err != nil {
-		t.Fatal(err)
+	for block, record := range records {
+		_, network, err := net.ParseCIDR(block)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := tree.Insert(network, record); err != nil {
+			t.Fatal(err)
+		}
 	}
 	f, err := os.Create(path)
 	if err != nil {
@@ -75,6 +87,9 @@ func TestIPInfoAndAllSourceTiming(t *testing.T) {
 	}
 	if normal.Connection.Domain == nil || *normal.Connection.Domain != "network.example" || normal.Connection.ISP == nil || *normal.Connection.ISP != "Test Network" || !normal.IPInfoUsed {
 		t.Fatal("IPinfo not enriched")
+	}
+	if baseline.Connection.Network != nil || normal.Connection.Network == nil || *normal.Connection.Network != "81.2.69.0/24" {
+		t.Fatal("network does not follow the database that supplied the ASN")
 	}
 	if normal.Timings.DBIPCalled != (baseline.Connection.ASN == nil) || !normal.Timings.IPInfoCalled || !normal.Timings.MaxMindCalled {
 		t.Fatal("normal path did not distinguish skipped city fallback from missing-ASN fallback")

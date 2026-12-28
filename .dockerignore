@@ -1,4 +1,7 @@
 .git
+site/node_modules
+internal/docsite/build/*
+!internal/docsite/build/.gitkeep
 .env
 .env.*
 .envrc

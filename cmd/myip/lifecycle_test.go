@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"net"
 	"net/http"
+	"net/http/httptest"
 	"os"
 	"os/exec"
 	"strings"
@@ -35,15 +36,16 @@ type serviceProcess struct {
 	output bytes.Buffer
 }
 
-func startService(t *testing.T, api, metrics string) *serviceProcess {
+func startService(t *testing.T, api, metrics string, env ...string) *serviceProcess {
 	t.Helper()
 	p := &serviceProcess{done: make(chan struct{})}
 	p.cmd = exec.Command(os.Args[0], "-test.run=^TestMyIPLifecycleHelper$")
 	p.cmd.Env = []string{
 		"MYIP_LIFECYCLE_HELPER=1", "GEOIP_PROVIDER=dbip",
 		"DATA_DIR=" + t.TempDir(), "LISTEN_ADDR=" + api,
-		"METRICS_ADDR=" + metrics,
+		"METRICS_ADDR=" + metrics, "UPDATE_ON_START=false",
 	}
+	p.cmd.Env = append(p.cmd.Env, env...)
 	p.cmd.Stdout, p.cmd.Stderr = &p.output, &p.output
 	if err := p.cmd.Start(); err != nil {
 		t.Fatal(err)
@@ -117,6 +119,47 @@ func TestServiceSIGTERMBeforeInitialSnapshot(t *testing.T) {
 			conn.Close()
 			t.Errorf("listener %s remains open", addr)
 		}
+	}
+}
+
+func TestStartupFetch(t *testing.T) {
+	for _, enabled := range []bool{true, false} {
+		t.Run(fmt.Sprint(enabled), func(t *testing.T) {
+			hosts := make(chan string, 10)
+			proxy := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				hosts <- r.Host
+				w.WriteHeader(http.StatusBadGateway)
+			}))
+			defer proxy.Close()
+			api, metrics := freeAddress(t), freeAddress(t)
+			p := startService(t, api, metrics, fmt.Sprintf("UPDATE_ON_START=%v", enabled), "HTTPS_PROXY="+proxy.URL)
+			if enabled {
+				select {
+				case host := <-hosts:
+					if host != "download.db-ip.com:443" {
+						t.Errorf("unexpected download host %s", host)
+					}
+				case <-time.After(10 * time.Second):
+					t.Fatal("no database fetch on startup")
+				}
+			}
+			// A failed or disabled fetch must leave the service running.
+			waitForHTTP(t, p, "http://"+api+"/healthz", http.StatusServiceUnavailable)
+			if err := p.cmd.Process.Signal(syscall.SIGTERM); err != nil {
+				t.Fatal(err)
+			}
+			select {
+			case <-p.done:
+				if p.err != nil {
+					t.Fatalf("unclean shutdown: %v\n%s", p.err, p.output.String())
+				}
+			case <-time.After(10 * time.Second):
+				t.Fatal("startup fetch blocked shutdown")
+			}
+			if !enabled && len(hosts) != 0 {
+				t.Fatal("disabled startup fetch contacted a provider")
+			}
+		})
 	}
 }
 

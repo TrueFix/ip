@@ -1,8 +1,8 @@
 # API reference
 
 myip serves IP information from local MMDB databases. API requests never call
-provider services. The separate updater downloads and publishes snapshots;
-embedded SQLite stores update audits, not visitor lookups or rate-limit state.
+provider services. The updater downloads and publishes snapshots;
+embedded SQLite stores update audits, not visitor lookups.
 
 - [Install with Docker](../DEPLOYMENT.md)
 - [Environment variables by source and purpose](ENVIRONMENT.md)
@@ -16,7 +16,7 @@ embedded SQLite stores update audits, not visitor lookups or rate-limit state.
 | `GET /` | Public `8080` | Look up the caller's public IP |
 | `GET /<ip>` | Public `8080` | Look up a public IPv4 or IPv6 address |
 | `GET /healthz` | Public `8080` | Readiness; `503` until usable databases are loaded |
-| `GET /docs` | Public `8080` | JSON documentation, build information and attribution |
+| `GET /docs` | Public `8080` | Documentation website in a browser; JSON with build information, attribution and the source of each address list for other clients. Turn off with `ENABLE_DOCS=false` |
 | `GET /flags/in.svg` | Public `8080` | Country flag; lowercase ISO alpha-2 code |
 | `GET /country-data.json` | Public `8080` | Bundled country metadata with ODbL access |
 | `GET /metrics` | Private `9090` | Prometheus metrics |
@@ -24,7 +24,7 @@ embedded SQLite stores update audits, not visitor lookups or rate-limit state.
 
 `HEAD` and CORS preflight are supported. Monitoring paths return `404` on the
 public listener. Port 9090 has **no authentication**; keep it private. There is
-no HTML frontend. For localhost testing use `/8.8.8.8`; `/` rejects private caller IPs.
+no other HTML page. For localhost testing use `/8.8.8.8`; `/` rejects private caller IPs.
 
 ## MaxMind (default provider)
 
@@ -48,15 +48,57 @@ Unknown providers are rejected. The API needs no download credentials.
 - A primary timezone is preserved across fallback only when countries agree and
   pinned IANA metadata identifies it as that country's sole timezone. Country
   alone never generates a new timezone.
+- A timezone still missing is looked up offline from the coordinates, using
+  boundaries based on OpenStreetMap. This needs a city: without one, coordinates
+  are only the middle of a country or region. Positions at sea stay `null`.
+- `accuracy_radius` and `registered_country` come from MaxMind only. The radius
+  is `null` when DB-IP supplies the location.
 - IPinfo enrichment requires matching ASNs, or an otherwise missing ASN.
   Existing organization names are preserved. Invalid domains remain `null`.
 - `ISP_FROM_ASN=true` uses IPinfo's operator name for ISP. It makes no external
   request and does not establish the subscriber's retail ISP.
 - DB-IP mode does not load MaxMind/IPinfo, even when old files remain on disk.
 
+### Address lists
+
+The `security` fields say whether an address is on a list that its operator
+publishes. The updater downloads the lists; lookups stay local. Both modes use
+them, and they need no credentials.
+
+| Field | List | Source | Addresses |
+| --- | --- | --- | --- |
+| `tor` | Tor exits | <https://check.torproject.org/torbulkexitlist> | IPv4 |
+| `relay` | iCloud Private Relay exits | <https://mask-api.icloud.com/egress-ip-ranges.csv> | IPv4, IPv6 |
+| `hosting` | AWS | <https://ip-ranges.amazonaws.com/ip-ranges.json> | IPv4, IPv6 |
+| `hosting` | Azure | <https://www.microsoft.com/en-us/download/details.aspx?id=56519> | IPv4, IPv6 |
+| `hosting` | DigitalOcean | <https://www.digitalocean.com/geo/google.csv> | IPv4, IPv6 |
+| `hosting` | Google Cloud | <https://www.gstatic.com/ipranges/cloud.json> | IPv4, IPv6 |
+| `hosting` | Linode | <https://geoip.linode.com/> | IPv4, IPv6 |
+| `hosting` | Oracle Cloud | <https://docs.oracle.com/en-us/iaas/tools/public_ip_ranges.json> | IPv4, IPv6 |
+| `hosting` | Vultr | <https://geofeed.constant.com/> | IPv4, IPv6 |
+
+Azure's page links to a new file on `download.microsoft.com` every week, so the
+updater contacts that host too. `GET /docs` returns the same links under
+`security_lists`, and the website describes each list at `/docs/security`.
+
+- `true` means the address was on a list at the last update.
+- `false` means it was on none of the loaded lists. **It is not an all-clear:**
+  most VPNs, proxies and hosting companies publish no list, and Tor exits change
+  between updates. Do not use these fields as your only access control.
+- `null` means no loaded list covers the address. Tor's list has IPv4 addresses
+  only, so `tor` is always `null` for IPv6.
+
+A list that cannot be downloaded, is incomplete or contains implausibly large
+blocks is never used. Its published copy stays in place; without one, the list is
+left out until the next update. Neither fails the update or delays it by more
+than three minutes. Set `SECURITY_LISTS=false` to turn all lists off.
+
+### Changing provider
+
 Changing provider requires recreating **both** containers. The API remains
 unready until a snapshot for the selected mode is published. Hybrid attribution
-credits MaxMind and DB-IP; IPinfo is credited when its data contributes.
+credits MaxMind and DB-IP; IPinfo is credited when its data contributes, and
+OpenStreetMap when the timezone was found from the coordinates.
 
 ### Mounted secrets
 
@@ -100,27 +142,42 @@ Example shape; provider records and populated fields vary:
   "city": "Mountain View",
   "latitude": 37.422,
   "longitude": -122.085,
+  "accuracy_radius": null,
   "is_eu": false,
   "calling_code": "1",
   "capital": "Washington D.C.",
   "borders": "CA,MX",
+  "currency": {
+    "code": "USD",
+    "name": "United States dollar",
+    "symbol": "$"
+  },
   "flag": {
     "img": "https://ip.example.com/flags/us.svg",
     "emoji": "🇺🇸",
     "emoji_unicode": "U+1F1FA U+1F1F8"
   },
+  "registered_country": "United States",
+  "registered_country_code": "US",
   "connection": {
     "asn": 15169,
+    "network": "8.8.8.0/24",
     "org": "Google LLC",
     "isp": null,
     "domain": null
   },
   "timezone": {
-    "id": null,
-    "abbr": null,
-    "is_dst": null,
-    "offset": null,
-    "utc": null
+    "id": "America/Los_Angeles",
+    "abbr": "PDT",
+    "is_dst": true,
+    "offset": -25200,
+    "utc": "-07:00",
+    "current_time": "2026-07-01T06:30:00-07:00"
+  },
+  "security": {
+    "tor": false,
+    "relay": false,
+    "hosting": false
   },
   "readme": "https://ip.example.com/docs"
 }
@@ -128,27 +185,33 @@ Example shape; provider records and populated fields vary:
 
 | Field group | Meaning / limitations |
 | --- | --- |
-| Location | Provider estimates, not GPS. Registration country is not substituted for actual location. |
-| Region code | Provider value, or an unambiguous country-scoped first-level subdivision match. Unmatched names stay `null`. |
-| Country metadata | Bundled capital, calling code, land borders, EU membership and flags. Calling codes are strings without `+`. |
-| Connection | ASN owner is not necessarily the retail ISP. No VPN, proxy, Tor, cloud or residential classification is implemented. |
-| Timezone | Available provider timezone ID; offset/abbreviation/DST calculated at request time from embedded IANA data. |
+| Location | Provider estimates, not GPS. `accuracy_radius` is in kilometers. |
+| Region code | Provider value, or an unambiguous country-scoped first-level subdivision match, including common English names such as Bavaria. Unmatched names stay `null`. |
+| Country metadata | Bundled capital, calling code, land borders, main currency, EU membership and flags. Calling codes are strings without `+`. |
+| Registered country | Where the address block is registered. It is never substituted for the actual location. |
+| Connection | `network` is the matching block in the database that supplied the ASN. ASN owner is not necessarily the retail ISP. |
+| Timezone | Provider timezone ID, or one found from the coordinates; offset, abbreviation, DST and `current_time` calculated at request time from embedded IANA data. |
+| Security | Whether the address is on a published [address list](#address-lists). No VPN, proxy or residential classification is implemented. |
 
 Missing values are `null`; a known country with no land borders has `"borders": ""`.
 Postal codes are intentionally omitted. `success: true` means a record was
 found, not that every field is populated. Anycast/VPN/mobile location may
 represent an exit or provider estimate, not the user.
 
-Errors use `{"success":false,"message":"..."}`:
+Errors use `{"success":false,"code":"...","message":"..."}`. Codes are stable;
+messages are for people and can change.
 
-| Status | Meaning |
-| --- | --- |
-| `400` | Invalid IP/proxy header or non-public/reserved address |
-| `404` | No record, unknown endpoint or unavailable flag |
-| `405` | Unsupported method |
-| `429` | Rate budget or client capacity exhausted; see `Retry-After` |
-| `500` | Unexpected lookup failure |
-| `503` | Required databases unavailable or loaded-file integrity failed |
+| Status | Code | Meaning |
+| --- | --- | --- |
+| `400` | `invalid_ip` | Not an IPv4 or IPv6 address |
+| `400` | `reserved_ip` | Non-public or reserved address |
+| `400` | `invalid_client_ip` | Unusable client-IP header from a trusted proxy |
+| `400` | `invalid_origin` | Invalid host or forwarded origin, or a host not in `ALLOWED_HOSTS` |
+| `404` | `ip_not_found` | No record for the address |
+| `404` | `not_found` | Unknown endpoint or unavailable flag |
+| `405` | `method_not_allowed` | Unsupported method |
+| `500` | `internal_error` | Unexpected lookup failure |
+| `503` | `unavailable` | Required databases unavailable or loaded-file integrity failed |
 
 ## Proxy trust and production exposure
 
@@ -187,21 +250,10 @@ cache bypass. Bundled flag SVGs receive public cache headers.
 ## Configuration
 
 [ENVIRONMENT.md](ENVIRONMENT.md) is the authoritative variable reference. It
-groups source credentials, shared storage, rate limits, proxy settings and
+groups source credentials, shared storage, proxy settings and
 listeners in separate tables, with defaults and Compose forwarding support.
 
-| `RATELIMIT_ENABLE` | `RATE_LIMIT_RPM` | Result |
-| --- | --- | --- |
-| `true` (default) | Positive; default `300` | Rolling-minute limit, plus optional RPS throttle |
-| `true` | `0` | Reject all rate-limited requests with `429` |
-| `false` | Any valid value | Bypass all built-in limiting and client tracking |
-
-Readiness, private monitoring and CORS preflight are exempt. Limits apply across
-public routes, not separately per route. Denied requests do not consume RPM;
-burst settings only affect the optional RPS bucket. IPv6 /64 addresses share a
-budget. Client storage is bounded, idle keys expire, and new clients receive
-`429` when capacity is full. Budgets are per-process, reset on restart and are
-not coordinated across replicas. SQLite does not persist visitor IPs or quotas.
+There is no built-in rate limiting. Limit traffic at your ingress if the API is public.
 
 ## Updates, readiness and recovery
 
@@ -211,10 +263,24 @@ publishes a versioned directory by atomically replacing `current.json`.
 Build dates are checked for rollback within the same provider/edition, not
 between different providers. APIs poll for new snapshots every 30 seconds.
 
-DB-IP/IPinfo use conditional HTTP requests when validators are available. A
-`304` reuses only checksum-verified cached bytes. Missing/corrupt cache or absent
-validators forces a download. MaxMind's official `geoipupdate` handles its own
-conditional requests. Failed updates preserve the previous published snapshot.
+DB-IP, IPinfo and address lists use conditional HTTP requests when validators are
+available. A `304` reuses only checksum-verified cached bytes. Missing/corrupt
+cache or absent validators forces a download. MaxMind databases are downloaded only when the
+published checksum differs, and are verified against it. Failed updates preserve the previous published snapshot.
+
+DB-IP releases are monthly. Until the current month's file is published, the
+updater uses the previous month's. In MaxMind mode, a DB-IP or IPinfo file that
+cannot be downloaded within seven minutes, fails validation or is older than the
+published one is replaced by the last published, checksum-verified copy so
+MaxMind updates continue. The updater logs a warning, records the file as
+`reused` and retries after an hour. Its `checked_at` stays unchanged, so
+`MyIPSourceNotChecked` still fires if the problem persists. Without a published
+copy to keep, the update fails.
+
+[Address lists](#address-lists) are handled more loosely, as they only add
+detail: they never fail an update or cause the hourly retry. A kept copy is also
+recorded as `reused` and covered by `MyIPSourceNotChecked`. A list that was never
+downloaded is not; look for `address list unavailable` in the updater log.
 
 ### SQLite audit and checksum inventory
 
@@ -240,16 +306,36 @@ use trusted HTTPS downloads. Readiness does not guarantee fresh provider data.
 Failed scheduled updates retry after 15 minutes; unused snapshots older than an
 hour are cleaned during successful updates. See [rollback guidance](../deploy/PRODUCTION.md#updates-and-rollback).
 
+### Recovering lost audit history
+
+If `state.sqlite` is lost, corrupt or older than the published snapshot, the
+updater refuses to run (`cannot recover update audit` or `cannot open update
+audit database`). If you have a matching backup, stop the updater and move any
+`state.sqlite-journal` aside before restoring it: SQLite could apply a leftover
+journal to the restored file. Otherwise start a new history by moving the audit
+database, its journal and the manifest aside:
+
+```sh
+docker compose stop updater
+docker compose run --rm --entrypoint sh updater -c \
+  'for f in state.sqlite state.sqlite-journal current.json; do if [ -e /data/$f ]; then mv /data/$f /data/$f.old; fi; done'
+docker compose up -d updater
+```
+
+A running API keeps serving its loaded snapshot. **Do not restart the API until
+the updater has published again**: it cannot become ready without a manifest.
+All databases are downloaded again. Delete the `.old` files afterwards.
+
 ## Monitoring and privacy
 
 Use private `/metrics` and `/databases`; examples are in
 [prometheus.yml](../deploy/prometheus.yml) and [alerts.yml](../deploy/alerts.yml).
 Metrics include readiness, integrity, loaded source builds, file timestamps,
-updater success/failure, limiter clients/rejections and bounded HTTP/lookup timings.
+updater success/failure and bounded HTTP/lookup timings.
 No visitor IP, location, raw path or query appears in metric labels.
 
-Successful lookups expose `Server-Timing` in milliseconds for total lookup and
-each provider actually consulted. It excludes JSON/HTTP/proxy overhead. For
+Successful lookups expose `Server-Timing` in milliseconds for total lookup, each
+provider actually consulted and the address lists. It excludes JSON/HTTP/proxy overhead. For
 microsecond distributions and diagnostic all-source probes, see
 [benchmarking](../TESTING.md#benchmarking).
 
@@ -259,16 +345,22 @@ to avoid credential disclosure. Keep private monitoring off the public internet.
 
 ## Development and verification
 
-Use the Go version in `go.mod` and Python 3. Native commands read exported
-environment variables, not `.env` automatically:
+Use the Go version in `go.mod` and Python 3. Native commands read `.env`
+from the current directory; exported environment variables take priority:
 
 ```sh
 make build
-GEOIP_PROVIDER=dbip go run ./cmd/updater --once
 GEOIP_PROVIDER=dbip go run ./cmd/myip
 ```
 
-Native MaxMind updates also need the official `geoipupdate` executable on PATH.
+`myip` fetches new databases from the enabled sources every time it starts. It
+serves the existing snapshot meanwhile, switches when the new one is ready, and
+keeps the existing one if the fetch fails. It fetches once per start, not on a
+schedule: run `updater` alongside it for that. Set `UPDATE_ON_START=false` to
+turn the startup fetch off. The MIPS and big-endian ppc64 binaries cannot fetch.
+
+MaxMind updates need no extra program, unless you use the legacy
+`GEOIPUPDATE_CONFIG_FILE`, which needs the official `geoipupdate` on PATH.
 See [testing](../TESTING.md), [contributing](../CONTRIBUTING.md) and
 [release checks](../deploy/PRODUCTION.md#release-checklist).
 

@@ -136,3 +136,45 @@ func TestLocationCacheConcurrent(t *testing.T) {
 	}
 	wg.Wait()
 }
+
+func TestCurrencies(t *testing.T) {
+	for code, country := range countries {
+		if _, chosen := mainCurrencies[code]; chosen != (len(country.Currencies) > 1) {
+			t.Errorf("%s lists %d currencies: chosen=%v", code, len(country.Currencies), chosen)
+		}
+		r := Response{CountryCode: str(code)}
+		enrich(&r, time.Now())
+		// Antarctica and two uninhabited islands have none.
+		if none := code == "AQ" || code == "BV" || code == "HM"; none != (r.Currency.Code == nil) || none != (r.Currency.Name == nil) || none != (r.Currency.Symbol == nil) {
+			t.Errorf("%s: unexpected currency %+v", code, r.Currency)
+		}
+	}
+	for code, want := range map[string]string{"IN": "INR", "DE": "EUR", "PA": "PAB", "FM": "USD", "ZW": "ZWG"} {
+		r := Response{CountryCode: str(code)}
+		enrich(&r, time.Now())
+		if r.Currency.Code == nil || *r.Currency.Code != want {
+			t.Errorf("%s: got %v, want %s", code, r.Currency.Code, want)
+		}
+	}
+}
+
+func TestCallingCodesWithSeveralSuffixes(t *testing.T) {
+	overrides := map[string]string{"EH": "212", "SH": "290", "VA": "39"}
+	for code, country := range countries {
+		if len(country.IDD.Suffixes) < 2 {
+			continue
+		}
+		r := Response{CountryCode: str(code)}
+		enrich(&r, time.Now())
+		if r.CallingCode == nil {
+			t.Fatalf("%s: missing calling code", code)
+		}
+		got := *r.CallingCode
+		if want, ok := overrides[code]; ok && got != want {
+			t.Errorf("%s: calling code %s, want %s", code, got, want)
+		} else if !ok && got != "1" && got != "7" {
+			// A metadata refresh may introduce another incomplete root.
+			t.Errorf("%s: %s is not a complete calling code", code, got)
+		}
+	}
+}

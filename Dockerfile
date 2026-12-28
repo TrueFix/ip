@@ -1,3 +1,10 @@
+FROM --platform=$BUILDPLATFORM node:24-alpine AS site
+WORKDIR /src/site
+COPY site/package.json site/package-lock.json ./
+RUN npm ci
+COPY site/ ./
+RUN npm run build
+
 FROM --platform=$BUILDPLATFORM golang:1.27-alpine AS build
 ARG TARGETOS
 ARG TARGETARCH
@@ -8,6 +15,7 @@ WORKDIR /src
 COPY go.mod go.sum ./
 RUN go mod download
 COPY . .
+COPY --from=site /src/internal/docsite/build ./internal/docsite/build
 RUN FLAGS="-s -w -X github.com/TrueFix/myip/internal/buildinfo.Version=${VERSION} -X github.com/TrueFix/myip/internal/buildinfo.Revision=${REVISION} -X github.com/TrueFix/myip/internal/buildinfo.BuildDate=${BUILD_DATE}" \
     && CGO_ENABLED=0 GOOS=$TARGETOS GOARCH=$TARGETARCH go build -trimpath -ldflags="$FLAGS" -o /out/myip ./cmd/myip \
     && CGO_ENABLED=0 GOOS=$TARGETOS GOARCH=$TARGETARCH go build -trimpath -ldflags="$FLAGS" -o /out/updater ./cmd/updater \
@@ -20,6 +28,8 @@ RUN go mod download github.com/maxmind/geoipupdate/v8@v8.0.0 \
 FROM alpine:3.24 AS base
 ENV DATA_DIR=/data
 ENV METRICS_ADDR=:9090
+# Compose runs a separate updater, and the API mounts its data read-only.
+ENV UPDATE_ON_START=false
 ARG VERSION=dev
 ARG REVISION=unknown
 ARG BUILD_DATE=unknown

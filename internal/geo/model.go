@@ -12,28 +12,40 @@ import (
 )
 
 type Response struct {
-	IP            string        `json:"ip"`
-	Success       bool          `json:"success"`
-	Type          string        `json:"type"`
-	Continent     *string       `json:"continent"`
-	ContinentCode *string       `json:"continent_code"`
-	Country       *string       `json:"country"`
-	CountryCode   *string       `json:"country_code"`
-	Region        *string       `json:"region"`
-	RegionCode    *string       `json:"region_code"`
-	City          *string       `json:"city"`
-	Latitude      *float64      `json:"latitude"`
-	Longitude     *float64      `json:"longitude"`
-	IsEU          *bool         `json:"is_eu"`
-	CallingCode   *string       `json:"calling_code"`
-	Capital       *string       `json:"capital"`
-	Borders       *string       `json:"borders"`
-	Flag          Flag          `json:"flag"`
-	Connection    Connection    `json:"connection"`
-	Timezone      Timezone      `json:"timezone"`
-	Readme        string        `json:"readme"`
-	Timings       LookupTimings `json:"-"`
-	IPInfoUsed    bool          `json:"-"`
+	IP             string   `json:"ip"`
+	Success        bool     `json:"success"`
+	Type           string   `json:"type"`
+	Continent      *string  `json:"continent"`
+	ContinentCode  *string  `json:"continent_code"`
+	Country        *string  `json:"country"`
+	CountryCode    *string  `json:"country_code"`
+	Region         *string  `json:"region"`
+	RegionCode     *string  `json:"region_code"`
+	City           *string  `json:"city"`
+	Latitude       *float64 `json:"latitude"`
+	Longitude      *float64 `json:"longitude"`
+	AccuracyRadius *uint16  `json:"accuracy_radius"`
+	IsEU           *bool    `json:"is_eu"`
+	CallingCode    *string  `json:"calling_code"`
+	Capital        *string  `json:"capital"`
+	Borders        *string  `json:"borders"`
+	Currency       Currency `json:"currency"`
+	Flag           Flag     `json:"flag"`
+	// Where the address block is registered, not where the address is used.
+	RegisteredCountry     *string       `json:"registered_country"`
+	RegisteredCountryCode *string       `json:"registered_country_code"`
+	Connection            Connection    `json:"connection"`
+	Timezone              Timezone      `json:"timezone"`
+	Security              Security      `json:"security"`
+	Readme                *string       `json:"readme"`
+	Timings               LookupTimings `json:"-"`
+	IPInfoUsed            bool          `json:"-"`
+	TimezoneFromMap       bool          `json:"-"`
+}
+type Currency struct {
+	Code   *string `json:"code"`
+	Name   *string `json:"name"`
+	Symbol *string `json:"symbol"`
 }
 type Flag struct {
 	Image   *string `json:"img"`
@@ -41,17 +53,27 @@ type Flag struct {
 	Unicode *string `json:"emoji_unicode"`
 }
 type Connection struct {
-	ASN    *uint   `json:"asn"`
-	Org    *string `json:"org"`
-	ISP    *string `json:"isp"`
-	Domain *string `json:"domain"`
+	ASN     *uint   `json:"asn"`
+	Network *string `json:"network"`
+	Org     *string `json:"org"`
+	ISP     *string `json:"isp"`
+	Domain  *string `json:"domain"`
 }
 type Timezone struct {
-	ID     *string `json:"id"`
-	Abbr   *string `json:"abbr"`
-	IsDST  *bool   `json:"is_dst"`
-	Offset *int    `json:"offset"`
-	UTC    *string `json:"utc"`
+	ID          *string `json:"id"`
+	Abbr        *string `json:"abbr"`
+	IsDST       *bool   `json:"is_dst"`
+	Offset      *int    `json:"offset"`
+	UTC         *string `json:"utc"`
+	CurrentTime *string `json:"current_time"`
+}
+
+// Security says whether the address is on a list its operator publishes. False
+// only means it is not on a loaded list, and nil that no list covers it.
+type Security struct {
+	Tor     *bool `json:"tor"`
+	Relay   *bool `json:"relay"`
+	Hosting *bool `json:"hosting"`
 }
 type Country struct {
 	CCA2    string   `json:"cca2"`
@@ -62,11 +84,17 @@ type Country struct {
 		Root     string   `json:"root"`
 		Suffixes []string `json:"suffixes"`
 	} `json:"idd"`
+	Currencies map[string]struct {
+		Name   string `json:"name"`
+		Symbol string `json:"symbol"`
+	} `json:"currencies"`
 }
+type currency struct{ code, name, symbol string }
 
 var countries map[string]Country
 var singleTimezones map[string]string
 var countryBorders map[string]string
+var countryCurrencies map[string]currency
 var flagImages map[string]string
 
 // Cache successes and failures, including aliases absent from zone.tab. A fixed
@@ -118,6 +146,23 @@ func (c *locationCache) load(name string) *time.Location {
 	return loc
 }
 
+// Most countries sharing a root with several suffixes use the root alone (+1,
+// +7) because the suffixes are area codes. These roots are not dialable codes on
+// their own; pin the country code in actual use.
+var callingCodeOverrides = map[string]string{
+	"EH": "212", // +212 5288/5289
+	"SH": "290", // Saint Helena; Ascension uses 247
+	"VA": "39",  // +39 06 698; 379 is assigned but not in service
+}
+
+// The country's own currency, or else the main one, where the data lists several.
+var mainCurrencies = map[string]string{
+	"BN": "BND", "BS": "BSD", "BT": "BTN", "CK": "NZD", "EH": "MAD", "FO": "DKK",
+	"GG": "GBP", "IM": "GBP", "JE": "GBP", "KH": "KHR", "KI": "AUD", "LS": "LSL",
+	"NA": "NAD", "PA": "PAB", "PS": "ILS", "SH": "SHP", "SZ": "SZL", "TV": "AUD",
+	"ZW": "ZWG",
+}
+
 func init() {
 	b, err := assets.Files.ReadFile("countries.json")
 	if err != nil {
@@ -146,6 +191,15 @@ func init() {
 		sort.Strings(borders)
 		countryBorders[c.CCA2] = strings.Join(borders, ",")
 	}
+	countryCurrencies = make(map[string]currency, len(list))
+	for _, c := range list {
+		for code, v := range c.Currencies {
+			if main := mainCurrencies[c.CCA2]; main == "" || main == code {
+				countryCurrencies[c.CCA2] = currency{code, v.Name, v.Symbol}
+			}
+		}
+	}
+	countryCurrencies["FM"] = countryCurrencies["US"] // Missing from the data.
 	flags, err := assets.Files.ReadDir("flags")
 	if err != nil {
 		panic(err)
@@ -197,9 +251,14 @@ func enrich(r *Response, now time.Time) {
 			if len(c.IDD.Suffixes) == 1 {
 				calling += c.IDD.Suffixes[0]
 			}
+			if override, ok := callingCodeOverrides[code]; ok {
+				calling = override
+			}
 			r.CallingCode = str(calling)
 			joined := countryBorders[code]
 			r.Borders = &joined
+			money := countryCurrencies[code]
+			r.Currency = Currency{Code: str(money.code), Name: str(money.name), Symbol: str(money.symbol)}
 		}
 		if len(code) == 2 && code[0] >= 'A' && code[0] <= 'Z' && code[1] >= 'A' && code[1] <= 'Z' {
 			a, b := rune(0x1F1E6)+rune(code[0]-'A'), rune(0x1F1E6)+rune(code[1]-'A')
@@ -227,6 +286,7 @@ func enrich(r *Response, now time.Time) {
 			r.Timezone.IsDST = &dst
 			r.Timezone.Offset = &offset
 			r.Timezone.UTC = str(fmt.Sprintf("%s%02d:%02d", sign, n/3600, (n%3600)/60))
+			r.Timezone.CurrentTime = str(t.Format("2006-01-02T15:04:05-07:00"))
 		}
 	}
 }

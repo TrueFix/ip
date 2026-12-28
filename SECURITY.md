@@ -12,20 +12,25 @@ without disclosing exploit details. No dedicated security email is published.
 
 ## Deployment boundary
 
-- The API does not need provider credentials; only the updater receives them.
+- In Docker, only the updater receives provider credentials. A native API uses
+  them for its startup fetch; set `UPDATE_ON_START=false` and run a separate
+  updater to keep them out of the internet-facing process.
 - Explicitly trust only your ingress CIDRs. Sanitize both origin and client-IP
   forwarding headers, and use an allowed-host list in production.
 - Keep port 9090 private. Local binaries bind metrics to loopback by default;
   Docker exposes it only inside the container network unless explicitly published.
 - Terminate TLS at your ingress, use Cloudflare Full (strict) when applicable,
   and prevent direct origin access if Cloudflare is your security boundary.
-- Use bounded limits at the app and edge. App-local RPM budgets are not shared
-  across replicas and are not DDoS protection. Rotating IPv6 /64s can fill the
-  client table and deny new clients; verify aggregate/prefix admission controls
-  at ingress and prevent origin bypass before public deployment.
+- myip has no built-in rate limiting. Enforce per-client and aggregate limits at
+  the edge, account for IPv6 clients that rotate addresses, and prevent origin
+  bypass before public deployment.
 - Restrict data-volume writes to one updater; an OS file lock rejects overlapping
   attempts on a local filesystem. NFS/distributed filesystems need explicitly
   verified locking semantics or an external single-writer controller.
+- Do not use the `security` response fields as your only access control. `false`
+  means that an address is on none of the loaded lists, not that it is safe.
+- The updater downloads address lists from the Tor Project, Apple and cloud
+  companies by default. Set `SECURITY_LISTS=false` to avoid those connections.
 - Keep images, dependencies, database snapshots and IANA metadata current.
 - Disabling proxy access logs does not remove client IPs/URLs from error logs.
   Set access restrictions, retention and redaction for local and centralized logs.

@@ -1,8 +1,11 @@
 package geo
 
 import (
+	"encoding/json"
 	"testing"
 	"time"
+
+	"github.com/TrueFix/myip/internal/assets"
 )
 
 func TestRegionCodeLookup(t *testing.T) {
@@ -15,6 +18,15 @@ func TestRegionCodeLookup(t *testing.T) {
 		{"AU", "New South Wales", "NSW"},
 		{"GB", "England", "ENG"},
 		{"AT", "Salzburg", "5"},
+		{"DE", "Bavaria", "BY"},
+		{"CN", "beijing", "BJ"},
+		{"PL", "Łódź Voivodeship", "10"},
+		{"NG", "Kano State", "KN"},
+		{"AL", "Tirana County", "11"},
+		{"US", "California State", ""},
+		// ISO has both a city and a surrounding region with this name.
+		{"UZ", "Toshkent", ""},
+		{"UZ", "Toshkent Region", ""},
 		{"US", "Madhya Pradesh", ""},
 		{"IN", "Unknown State", ""},
 		{"", "Madhya Pradesh", ""},
@@ -31,6 +43,49 @@ func TestRegionCodeLookup(t *testing.T) {
 				t.Fatalf("got %v, want %s", got, tc.want)
 			}
 		})
+	}
+}
+
+func TestRegionAliasesMatchISO(t *testing.T) {
+	read := func(name string, v any) {
+		b, err := assets.Files.ReadFile(name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := json.Unmarshal(b, v); err != nil {
+			t.Fatal(err)
+		}
+	}
+	var records []subdivision
+	read("subdivisions.json", &records)
+	codes, countries := map[string]bool{}, map[string]bool{}
+	for _, r := range records {
+		if len(r.Parent) == 2 {
+			codes[r.Code], countries[r.Parent] = true, true
+		}
+	}
+	iso := indexSubdivisions(records)
+	var aliases regionAliases
+	read("region-aliases.json", &aliases)
+	seen := map[subdivisionKey]bool{}
+	for country, names := range aliases.Names {
+		for code, list := range names {
+			if !codes[country+"-"+code] {
+				t.Errorf("%s-%s is not a first-level ISO 3166-2 code", country, code)
+			}
+			for _, name := range list {
+				key := subdivisionKey{country, normalizeRegionName(name)}
+				if old := iso[key]; old != "" || seen[key] {
+					t.Errorf("%s %q is redundant or conflicts with %q", country, name, old)
+				}
+				seen[key] = true
+			}
+		}
+	}
+	for country := range aliases.Suffixes {
+		if !countries[country] {
+			t.Errorf("suffix for %s, which has no subdivisions", country)
+		}
 	}
 }
 

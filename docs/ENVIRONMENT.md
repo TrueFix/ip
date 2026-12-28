@@ -3,10 +3,11 @@
 **Only configure what you need.** Most settings have defaults. Source credentials
 are separate from optional server tuning below.
 
-All API lookups read **local, downloaded databases**. Only the updater contacts
-data providers. These are three data sources, **not three independent modes**:
+All API lookups read **local, downloaded databases**. Only the updater, and the
+optional fetch when a native API starts, contact data providers. These are three data sources, **not three independent modes**:
 DB-IP works alone; MaxMind mode includes DB-IP fallback; IPinfo is an optional
-add-on in MaxMind mode.
+add-on in MaxMind mode. Both modes also download public address lists for the
+`security` fields, unless you set `SECURITY_LISTS=false`.
 
 ## 1. DB-IP — no authentication
 
@@ -32,10 +33,11 @@ Primary location and ASN databases, with DB-IP fallback included automatically.
 | `MAXMIND_LICENSE_KEY` | **Yes** | Your MaxMind download license key. |
 | `MAXMIND_ACCOUNT_ID_FILE` | Alternative | Read the account ID from a mounted file instead of its environment value. |
 | `MAXMIND_LICENSE_KEY_FILE` | Alternative | Read the license key from a mounted file instead of its environment value. |
-| `GEOIPUPDATE_CONFIG_FILE` | No; legacy alternative | GeoIP.conf containing MaxMind credentials. Cannot combine with MaxMind credential values or their `_FILE` alternatives. Unnecessary for new deployments. |
+| `GEOIPUPDATE_CONFIG_FILE` | No; legacy alternative | GeoIP.conf containing MaxMind credentials. Cannot combine with MaxMind credential values or their `_FILE` alternatives. Needs the `geoipupdate` program, included in the Docker image. Unnecessary for new deployments. |
 
 **Authentication:** Free [MaxMind account + license key](https://www.maxmind.com/en/geolite-free-ip-geolocation-data).
-Credentials are used by the **updater only**, not the API.
+Credentials are used **only for downloads**: by the updater, and by a native API
+process when `UPDATE_ON_START` is on. Lookups never need them.
 
 **Example:** [maxmind.env.example](../deploy/env/maxmind.env.example).
 The simple MaxMind template refuses missing/empty credentials; the updater
@@ -81,71 +83,27 @@ without IPinfo data does nothing. **Both settings use local reads only.**
 | Variable | Default | Purpose |
 | --- | --- | --- |
 | `UPDATE_INTERVAL` | `24h` | Updater checks for new databases; Go duration such as `12h`, minimum `1h`. Does not control providers' publication schedules. |
+| `SECURITY_LISTS` | `true` | Updater also downloads the [address lists](REFERENCE.md#address-lists) that the Tor Project, Apple and seven cloud companies publish. They fill the `security` fields. Set `false` to contact none of those sites; the fields are `null` from the next update on. |
+| `UPDATE_ON_START` | `true` locally; `false` in Docker | Native API fetches new databases from the enabled sources each time it starts, in the background. Needs the same credentials as the updater. In Docker the updater container already fetches whenever it starts, so leave this off. |
 | `DATA_DIR` | `./data` locally; `/data` in Docker | Shared snapshot/audit directory. Updater writes; API reads. Both processes must use the same location. |
 
 No additional key/token is needed for these settings. Downloads still require
 the credentials of whichever sources you enabled.
 
-## 5. Rate limiting — no authentication
-
-| Variable | Default | Purpose |
-| --- | --- | --- |
-| `RATELIMIT_ENABLE` | `true` | Set `false` to disable **all** built-in throttling and client tracking, regardless of RPM/RPS settings. |
-| `RATE_LIMIT_RPM` | `300` | Accepted requests per client per rolling minute; integer 0–100000. **`0` allows no rate-limited requests** when limiting is enabled (HTTP 429). |
-| `RATE_LIMIT_RPS` | Unset | Optional additional per-second token bucket; positive number up to 100000. Does not replace RPM. |
-| `RATE_LIMIT_BURST` | `20` | RPS burst allowance; integer 1–100000. No throttling effect unless RPS is set. |
-| `RATE_LIMIT_MAX_CLIENTS` | `50000` | Maximum tracked client keys; integer 1–1000000. New keys receive 429 when full. Bounds memory usage. |
-
-Disable all built-in limits with:
-
-```dotenv
-RATELIMIT_ENABLE=false
-```
-
-This requires **v0.1.4 or newer**; older releases ignore the boolean switch and
-reject zero RPM. Other rate-limit settings must still contain
-valid values, but do not enforce limits when disabled. `RATELIMIT_ENABLE` is the
-only on/off switch. With it set to `true`, RPM zero rejects all rate-limited
-requests; readiness, private monitoring and CORS preflight remain exempt.
-
-| `RATELIMIT_ENABLE` | `RATE_LIMIT_RPM` | Result |
-| --- | --- | --- |
-| `true` | `300` | Enforce 300 requests per client per rolling minute, plus any RPS limit |
-| `true` | `0` | Reject every rate-limited request with HTTP 429 |
-| `false` | Any valid value, including `0` | Bypass all built-in limiting and client tracking |
-
-After changing the switch in `.env`, run `docker compose up -d` to recreate the
-API service. A container restart alone does not load changed Compose environment
-values. For native binaries, update the exported environment/service settings and
-restart the process. The switch does not change limits at an upstream proxy.
-
-Limits are per process, reset on restart, and group IPv6 addresses by /64.
-No rate-limit visitor IPs are written to SQLite. Keep edge-level protection for
-a public service, especially if you disable application limits.
-
-**Memory sizing:** rolling-minute timestamp storage can grow to roughly
-`RATE_LIMIT_MAX_CLIENTS × RATE_LIMIT_RPM × 8` bytes, plus maps, buckets and any
-RPS state. Default settings permit about 120 MB of timestamp payload alone.
-Allocation grows with traffic, not at startup; database mappings and reloads also
-need memory. Do not increase both limits without measuring the deployment's
-peak memory and ensuring container limits can accommodate it.
-An attacker able to rotate many IPv6 /64s can exhaust client capacity. Use
-aggregate/prefix admission controls at ingress and prevent direct-origin bypass;
-raising client capacity alone is not DDoS protection.
-
-## 6. Proxy, hostname and browser settings — no authentication
+## 5. Proxy, hostname, browser and docs settings — no authentication
 
 | Variable | Default | Purpose |
 | --- | --- | --- |
 | `TRUSTED_PROXIES` | Empty | Comma-separated proxy CIDRs allowed to supply forwarded client/origin headers. Empty trusts no proxy. Never use a trust-all range. |
 | `PROXY_HEADER` | `X-Forwarded-For` | Choose `X-Forwarded-For`, `X-Real-IP`, or `CF-Connecting-IP`. Only honored from trusted peers; ingress must sanitize headers. |
 | `ALLOWED_HOSTS` | Empty | Optional comma-separated exact `host[:port]` allowlist, e.g. `ip.example.com`. Prevents unwanted hostnames in generated flag/docs URLs. Not authentication or a forced base URL. |
+| `ENABLE_DOCS` | `true` | Set `false` to turn off `/docs`, both the website and its JSON. It then returns `404` and `readme` is `null` in lookups. |
 | `CORS_ORIGIN` | `*` | Browser cross-origin policy, e.g. `https://app.example.com`. Not authentication or protection against non-browser clients. No credentialed CORS. |
 
 These settings do **not** add API-key authentication. See the
 [proxy security guide](REFERENCE.md#proxy-trust-and-production-exposure).
 
-## 7. Process listeners — no authentication
+## 6. Process listeners — no authentication
 
 | Variable | Default | Purpose |
 | --- | --- | --- |
@@ -164,20 +122,20 @@ variable automatically. An unsupported override in `.env` alone has no effect.
 | Provider | Fixed `dbip` | Fixed `maxmind` | Configurable |
 | MaxMind account ID + license key | Not used | Required | Required in MaxMind mode |
 | IPinfo enable + token + ISP switch | Not used | Supported | Supported in MaxMind mode |
-| Update interval | Supported | Supported | Supported |
-| Proxy trust/header, allowed hosts, rate-limit switch, RPM | Supported | Supported | Supported |
-| RPS, burst, client capacity, CORS | Application defaults | Application defaults | Configurable |
+| Update interval, address lists | Supported | Supported | Supported |
+| Proxy trust/header, allowed hosts, docs switch | Supported | Supported | Supported |
+| CORS | Application default | Application default | Configurable |
 | Credential `_FILE` settings / legacy config | Not forwarded | Not forwarded | Supported; host `./secrets` mounted at `/run/secrets` |
-| Data directory and process listeners | Image defaults | Image defaults | Fixed data directory; image listener defaults |
+| Data directory, startup fetch and process listeners | Image defaults | Image defaults | Fixed data directory; image listener defaults |
 
 Image tags, host bind address/port and volume mounts are configured **directly in
 Compose**, not through Docker-only environment variables. Defaults are
 `mayankfawkes/ip:latest`, `127.0.0.1:8080:8080`, and the persistent `databases`
 named volume. Edit both `image:` entries to pin a release.
 
-Native binaries read exported environment variables, not `.env` files. Use your
-service manager or export settings explicitly. Secret-file paths must be host
-paths rather than container paths.
+Native binaries read `.env` from the directory they start in. Exported variables
+take priority. Values are used literally, without `$` expansion. Secret-file
+paths must be host paths rather than container paths.
 
 ## Secret handling and obsolete settings
 
@@ -186,6 +144,8 @@ paths rather than container paths.
   [secret permissions](REFERENCE.md#maxmind-default-provider).
 - Never commit `.env` or real tokens. Changing an example does not change your
   deployment; edit your `.env`, then run `docker compose up -d`.
+- `RATELIMIT_ENABLE` and `RATE_LIMIT_*` settings are obsolete and ignored; myip no
+  longer limits requests. Use your reverse proxy instead.
 - `BASE_URL` and `DOCS_URL` are obsolete and ignored. Links follow the request
   origin with [trusted-proxy safeguards](REFERENCE.md#automatic-response-urls).
 - `MYIP_TEST_DATA_DIR`, `MYIP_TEST_PROVIDER` and `MYIP_TEST_IPINFO_FILE` are test

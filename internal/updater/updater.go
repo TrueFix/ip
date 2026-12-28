@@ -8,27 +8,38 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log/slog"
 	"net/http"
 	"net/url"
 	"os"
-	"os/exec"
 	"path/filepath"
-	"strconv"
+	"runtime"
 	"strings"
 	"time"
 
 	"github.com/TrueFix/myip/internal/audit"
 	"github.com/TrueFix/myip/internal/geo"
+	"github.com/TrueFix/myip/internal/inventory"
 	"github.com/gofrs/flock"
+	"github.com/oschwald/maxminddb-golang"
 )
 
 type Updater struct {
 	Dir, Provider, ConfigFile string
 	AccountID, LicenseKey     string
 	IPInfoToken               string
+	SecurityLists             bool
 	Client                    *http.Client
-	tracking                  *tracking
+	// Reused reports whether the last Run kept a published supplementary database
+	// because a usable replacement could not be obtained. Address lists do not
+	// count: one blocked or discontinued list must not cause hourly updates.
+	Reused   bool
+	tracking *tracking
 }
+
+// supplementaryTimeout bounds each supplementary file that has a published copy
+// to fall back on, so that stalled sources cannot use up the whole attempt.
+const supplementaryTimeout = 7 * time.Minute
 
 var ErrUpdateInProgress = errors.New("another updater already holds the data-directory lock")
 
@@ -59,7 +70,16 @@ func AtomicJSON(path string, v any) error {
 	if err = os.Rename(name, path); err != nil {
 		return err
 	}
-	d, err := os.Open(filepath.Dir(path))
+	return syncDir(filepath.Dir(path))
+}
+
+// syncDir makes new directory entries durable. Windows refuses to flush
+// directories, and other programs skip it there as well.
+func syncDir(dir string) error {
+	if runtime.GOOS == "windows" {
+		return nil
+	}
+	d, err := os.Open(dir)
 	if err != nil {
 		return err
 	}
@@ -67,6 +87,7 @@ func AtomicJSON(path string, v any) error {
 	return d.Sync()
 }
 func (u *Updater) Run(ctx context.Context) (result error) {
+	u.Reused = false
 	if u.Provider != "maxmind" && u.Provider != "dbip" {
 		return errors.New("unknown provider")
 	}
@@ -105,20 +126,20 @@ func (u *Updater) Run(ctx context.Context) (result error) {
 	month := time.Now().UTC().Format("2006-01")
 	db, err := audit.Open(u.Dir)
 	if err != nil {
-		return errors.New("cannot open update audit database")
+		return fmt.Errorf("cannot open update audit database: %w", err)
 	}
 	defer db.Close()
 	if err := db.Recover(current.Version, current.AuditRunID); err != nil {
-		return errors.New("cannot recover update audit")
+		return fmt.Errorf("cannot recover update audit: %w", err)
 	}
 	runID, err := db.Begin(u.Provider)
 	if err != nil {
-		return errors.New("cannot begin update audit")
+		return fmt.Errorf("cannot begin update audit: %w", err)
 	}
 	publishedID := current.AuditRunID
 	defer func() {
 		if err := db.Finish(runID, result == nil, publishedID); err != nil && result == nil {
-			result = errors.New("cannot finalize update audit")
+			result = fmt.Errorf("cannot finalize update audit: %w", err)
 		}
 	}()
 	stage, err := os.MkdirTemp(u.Dir, ".staging-")
@@ -132,11 +153,6 @@ func (u *Updater) Run(ctx context.Context) (result error) {
 		return err
 	}
 	if u.Provider == "maxmind" {
-		configFile, cleanup, err := u.maxmindConfig()
-		if err != nil {
-			return err
-		}
-		defer cleanup()
 		// Seed the updater so its conditional checks can avoid unnecessary downloads.
 		if current.Provider == "maxmind" && filepath.Base(current.Version) == current.Version && current.Version != "." && current.Version != ".." {
 			for _, edition := range []string{"City", "ASN"} {
@@ -148,10 +164,8 @@ func (u *Updater) Run(ctx context.Context) (result error) {
 				}
 			}
 		}
-		cmd := exec.CommandContext(ctx, "geoipupdate", "-f", configFile, "-d", stage)
-		// Do not forward child output: upstream errors may contain sensitive configuration.
-		if err := cmd.Run(); err != nil {
-			return errors.New("geoipupdate failed; check credentials, config and network")
+		if err := u.downloadMaxMind(ctx, stage); err != nil {
+			return err
 		}
 		for _, edition := range []string{"City", "ASN"} {
 			if err := os.Rename(filepath.Join(stage, "GeoLite2-"+edition+".mmdb"), filepath.Join(stage, edition+".mmdb")); err != nil {
@@ -168,35 +182,19 @@ func (u *Updater) Run(ctx context.Context) (result error) {
 		if err := os.Mkdir(fallback, 0755); err != nil {
 			return err
 		}
-		if err := u.prepareFallback(ctx, fallback, current, month); err != nil {
+		if err := u.downloadFallback(ctx, fallback, month); err != nil {
 			return err
 		}
-		fc, fa, err := geo.OpenPair(fallback, "dbip")
-		if err != nil {
-			return fmt.Errorf("fallback validation: %w", err)
-		}
-		fc.Close()
-		fa.Close()
-		if err := syncPair(fallback); err != nil {
+		if err := syncFiles(fallback, "City.mmdb", "ASN.mmdb"); err != nil {
 			return err
 		}
 		if u.IPInfoToken != "" {
 			path := filepath.Join(stage, "IPinfo.mmdb")
-			if err := u.downloadIPInfo(ctx, path); err != nil {
-				return err
+			download := func(ctx context.Context) error { return u.downloadIPInfo(ctx, path) }
+			if err := u.supplement(ctx, path, download, geo.OpenIPInfo); err != nil {
+				return fmt.Errorf("IPinfo Lite: %w", err)
 			}
-			info, err := geo.OpenIPInfo(path)
-			if err != nil {
-				return errors.New("IPinfo Lite database validation failed")
-			}
-			info.Close()
-			f, err := os.OpenFile(path, os.O_RDWR, 0)
-			if err != nil {
-				return err
-			}
-			err = f.Sync()
-			f.Close()
-			if err != nil {
+			if err := syncFiles(stage, "IPinfo.mmdb"); err != nil {
 				return err
 			}
 		}
@@ -207,10 +205,16 @@ func (u *Updater) Run(ctx context.Context) (result error) {
 	}
 	c.Close()
 	a.Close()
-	if err := syncPair(stage); err != nil {
+	var lists []string
+	if u.SecurityLists {
+		if lists, err = u.downloadLists(ctx, stage); err != nil {
+			return err
+		}
+	}
+	if err := syncFiles(stage, "City.mmdb", "ASN.mmdb"); err != nil {
 		return err
 	}
-	files, err := u.tracking.collect(u.Provider, u.Provider == "maxmind", u.Provider == "maxmind" && u.IPInfoToken != "")
+	files, err := u.tracking.collect(u.Provider, u.Provider == "maxmind", u.Provider == "maxmind" && u.IPInfoToken != "", lists...)
 	if err != nil {
 		return err
 	}
@@ -223,14 +227,14 @@ func (u *Updater) Run(ctx context.Context) (result error) {
 			u.discardUnpublished(version)
 		}
 	}()
-	m := geo.Manifest{Version: version, Provider: u.Provider, UpdatedAt: time.Now().UTC(), Files: files, AuditRunID: runID}
+	m := geo.Manifest{Version: version, Provider: u.Provider, UpdatedAt: time.Now().UTC(), Lists: lists, Files: files, AuditRunID: runID}
 	if u.Provider == "maxmind" {
 		m.Hybrid = true
-		m.DBIPMonth = month
+		m.DBIPMonth = dbipMonth(files)
 		m.IPInfo = u.IPInfoToken != ""
 	}
 	if err := db.Prepare(runID, version, files); err != nil {
-		return errors.New("cannot persist snapshot inventory")
+		return fmt.Errorf("cannot persist snapshot inventory: %w", err)
 	}
 	if err := AtomicJSON(filepath.Join(u.Dir, "current.json"), m); err != nil {
 		return err
@@ -263,27 +267,83 @@ func (u *Updater) discardUnpublished(version string) {
 	_ = os.RemoveAll(filepath.Join(u.Dir, version))
 }
 
-func (u *Updater) prepareFallback(ctx context.Context, destination string, current geo.Manifest, month string) error {
-	if u.tracking != nil {
-		return u.downloadDBIP(ctx, destination, month)
-	}
-	if current.Hybrid && current.DBIPMonth == month && current.Provider == "maxmind" && geo.ValidVersion(current.Version) {
-		source := filepath.Join(u.Dir, current.Version, "dbip")
-		c, a, err := geo.OpenPair(source, "dbip")
-		if err == nil {
-			c.Close()
-			a.Close()
-			for _, name := range []string{"City.mmdb", "ASN.mmdb"} {
-				if err := copyFile(filepath.Join(source, name), filepath.Join(destination, name)); err != nil {
-					return err
-				}
-			}
-			return nil
+// downloadFallback fetches the DB-IP databases that supplement MaxMind.
+func (u *Updater) downloadFallback(ctx context.Context, dir, month string) error {
+	for _, edition := range []string{"city", "asn"} {
+		path := filepath.Join(dir, dbipFilename(edition))
+		download := func(ctx context.Context) error { return u.downloadDBIPEdition(ctx, edition, path, month) }
+		open := func(path string) (*maxminddb.Reader, error) { return geo.OpenEdition(path, "dbip", edition) }
+		if err := u.supplement(ctx, path, download, open); err != nil {
+			return err
 		}
-		// Missing/corrupt cached files trigger a fresh download, not an endless
-		// retry of the same broken cache. The live snapshot is never modified.
 	}
-	return u.downloadDBIP(ctx, destination, month)
+	return nil
+}
+
+// supplement stages and validates a file that only supplements MaxMind. An
+// outage or unusable release must not block primary updates, so the published
+// file is kept instead when there is one.
+func (u *Updater) supplement(ctx context.Context, path string, download func(context.Context) error, open func(string) (*maxminddb.Reader, error)) error {
+	rel := u.tracking.relative(path)
+	previous, published := u.tracking.previous[rel]
+	attempt := ctx
+	if published {
+		var cancel context.CancelFunc
+		attempt, cancel = context.WithTimeout(ctx, supplementaryTimeout)
+		defer cancel()
+	}
+	err := download(attempt)
+	if err == nil {
+		if err = validateSupplement(path, previous, open); err != nil {
+			err = fmt.Errorf("%s validation: %w", rel, err)
+		}
+	}
+	if err != nil && u.reuse(ctx, path, err) {
+		u.Reused = true
+		return nil
+	}
+	return err
+}
+
+func validateSupplement(path string, previous inventory.File, open func(string) (*maxminddb.Reader, error)) error {
+	db, err := open(path)
+	if err != nil {
+		return err
+	}
+	defer db.Close()
+	if db.Metadata.BuildEpoch < previous.BuildEpoch {
+		return errBuildRollback
+	}
+	return nil
+}
+
+// reuse stages the published copy of a supplementary file that failed to update.
+// Only checksum-verified files qualify. Their old check time is retained, so
+// staleness monitoring still notices a persistent outage.
+func (u *Updater) reuse(ctx context.Context, path string, cause error) bool {
+	if u.tracking == nil || ctx.Err() != nil {
+		return false
+	}
+	rel := u.tracking.relative(path)
+	file, ok := u.tracking.previous[rel]
+	if !ok || !geo.ValidVersion(u.tracking.current.Version) {
+		return false
+	}
+	source := filepath.Join(u.Dir, u.tracking.current.Version, filepath.FromSlash(rel))
+	if !inventory.Matches(source, file) {
+		return false
+	}
+	// Discard a partial or rejected download.
+	if err := os.Remove(path); err != nil && !errors.Is(err, os.ErrNotExist) {
+		return false
+	}
+	if err := copyFile(source, path); err != nil {
+		return false
+	}
+	file.Action = "reused"
+	u.tracking.transfers[rel] = file
+	slog.Warn("supplementary database update failed; keeping published file", "file", rel, "error", cause)
+	return true
 }
 
 func (u *Updater) downloadIPInfo(ctx context.Context, path string) error {
@@ -291,49 +351,62 @@ func (u *Updater) downloadIPInfo(ctx context.Context, path string) error {
 	return u.fetch(ctx, endpoint, path, false, 128<<20)
 }
 
-func (u *Updater) maxmindConfig() (string, func(), error) {
-	noop := func() {}
-	if u.ConfigFile != "" {
-		if u.AccountID != "" || u.LicenseKey != "" {
-			return "", noop, errors.New("conflicting MaxMind configuration")
-		}
-		return u.ConfigFile, noop, nil
+const dbipURL = "https://download.db-ip.com/free/dbip-%s-lite-%s.mmdb.gz"
+
+func dbipFilename(edition string) string {
+	if edition == "asn" {
+		return "ASN.mmdb"
 	}
-	id, err := strconv.ParseUint(u.AccountID, 10, 64)
-	if err != nil || id == 0 || u.LicenseKey == "" || strings.ContainsAny(u.LicenseKey, " \t\r\n\x00") {
-		return "", noop, errors.New("valid MAXMIND_ACCOUNT_ID and MAXMIND_LICENSE_KEY are required")
-	}
-	// Never write credentials into a database snapshot or command-line arguments.
-	f, err := os.CreateTemp("", "myip-geoipupdate-*.conf")
-	if err != nil {
-		return "", noop, errors.New("cannot create temporary MaxMind configuration")
-	}
-	cleanup := func() { _ = os.Remove(f.Name()) }
-	_, err = fmt.Fprintf(f, "AccountID %d\nLicenseKey %s\nEditionIDs GeoLite2-City GeoLite2-ASN\n", id, u.LicenseKey)
-	ce := f.Close()
-	if err != nil || ce != nil {
-		cleanup()
-		return "", noop, errors.New("cannot write temporary MaxMind configuration")
-	}
-	return f.Name(), cleanup, nil
+	return "City.mmdb"
 }
 
 func (u *Updater) downloadDBIP(ctx context.Context, dir, month string) error {
 	for _, edition := range []string{"city", "asn"} {
-		url := fmt.Sprintf("https://download.db-ip.com/free/dbip-%s-lite-%s.mmdb.gz", edition, month)
-		name := "City.mmdb"
-		if edition == "asn" {
-			name = "ASN.mmdb"
-		}
-		if err := u.download(ctx, url, filepath.Join(dir, name)); err != nil {
-			return fmt.Errorf("DB-IP %s download: %w", edition, err)
+		if err := u.downloadDBIPEdition(ctx, edition, filepath.Join(dir, dbipFilename(edition)), month); err != nil {
+			return err
 		}
 	}
 	return nil
 }
 
-func syncPair(dir string) error {
-	for _, name := range []string{"City.mmdb", "ASN.mmdb"} {
+// downloadDBIPEdition uses the previous month's release until this month's is
+// published, which can happen some time after the month starts.
+func (u *Updater) downloadDBIPEdition(ctx context.Context, edition, path, month string) error {
+	endpoint := fmt.Sprintf(dbipURL, edition, month)
+	err := u.download(ctx, endpoint, path)
+	if errors.Is(err, httpStatusError(http.StatusNotFound)) && !u.published(path, endpoint) {
+		start, parseErr := time.Parse("2006-01", month)
+		if parseErr != nil {
+			return parseErr
+		}
+		err = u.download(ctx, fmt.Sprintf(dbipURL, edition, start.AddDate(0, -1, 0).Format("2006-01")), path)
+	}
+	if err != nil {
+		return fmt.Errorf("DB-IP %s download: %w", edition, err)
+	}
+	return nil
+}
+
+// published reports whether the live snapshot already came from endpoint. Going
+// back to an older release would then be a downgrade.
+func (u *Updater) published(path, endpoint string) bool {
+	return u.tracking != nil && u.tracking.previous[u.tracking.relative(path)].SourceRef == sourceRef(endpoint)
+}
+
+// dbipMonth returns the release month of the staged DB-IP city database.
+func dbipMonth(files []inventory.File) string {
+	for _, f := range files {
+		if f.Provider == "dbip" && f.Edition == "city" {
+			prefix, suffix, _ := strings.Cut(fmt.Sprintf(dbipURL, f.Edition, "|"), "|")
+			return strings.TrimSuffix(strings.TrimPrefix(f.SourceRef, prefix), suffix)
+		}
+	}
+	return ""
+}
+
+// syncFiles makes staged files durable, along with their directory entries.
+func syncFiles(dir string, names ...string) error {
+	for _, name := range names {
 		if err := os.Chmod(filepath.Join(dir, name), 0644); err != nil {
 			return err
 		}
@@ -347,16 +420,7 @@ func syncPair(dir string) error {
 			return err
 		}
 	}
-	directory, err := os.Open(dir)
-	if err != nil {
-		return err
-	}
-	err = directory.Sync()
-	directory.Close()
-	if err != nil {
-		return err
-	}
-	return nil
+	return syncDir(dir)
 }
 func copyFile(src, dst string) error {
 	in, err := os.Open(src)

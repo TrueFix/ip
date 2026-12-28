@@ -37,7 +37,11 @@ func summarize(samples []time.Duration) summary {
 	return summary{Samples: len(samples), MeanUS: total / float64(len(samples)) / float64(time.Microsecond), P50US: percentile(.5), P95US: percentile(.95), P99US: percentile(.99)}
 }
 func main() {
-	if err := run(); err != nil {
+	err := config.LoadDotEnv(".env")
+	if err == nil {
+		err = run()
+	}
+	if err != nil {
 		fmt.Fprintln(os.Stderr, err)
 		os.Exit(1)
 	}
@@ -102,6 +106,9 @@ func run() error {
 		}
 		if t.IPInfoCalled {
 			samples["ipinfo"] = append(samples["ipinfo"], t.IPInfo)
+		}
+		if t.ListsCalled {
+			samples["lists"] = append(samples["lists"], t.Lists)
 		}
 	}
 	results := map[string]summary{}

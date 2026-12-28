@@ -27,7 +27,7 @@ type tracking struct {
 func newTracking(root, stage string, m geo.Manifest) *tracking {
 	t := &tracking{root: root, stage: stage, current: m, previous: map[string]inventory.File{}, transfers: map[string]inventory.File{}}
 	// Do not trust arbitrary metadata paths from a manually modified manifest.
-	for _, s := range inventory.Specs(m.Provider, m.Hybrid, m.IPInfo) {
+	for _, s := range m.Specs() {
 		for _, f := range m.Files {
 			if f.Path == s.Path && f.Provider == s.Provider && f.Edition == s.Edition {
 				t.previous[f.Path] = f
@@ -41,10 +41,10 @@ func (t *tracking) relative(path string) string {
 	return filepath.ToSlash(rel)
 }
 
-func (t *tracking) collect(provider string, hybrid, ipinfo bool) ([]inventory.File, error) {
+func (t *tracking) collect(provider string, hybrid, ipinfo bool, lists ...string) ([]inventory.File, error) {
 	files := []inventory.File{}
 	now := time.Now().UTC()
-	for _, spec := range inventory.Specs(provider, hybrid, ipinfo) {
+	for _, spec := range inventory.Specs(provider, hybrid, ipinfo, lists...) {
 		f, err := inventory.Inspect(t.stage, spec)
 		if err != nil {
 			return nil, err
@@ -56,7 +56,7 @@ func (t *tracking) collect(provider string, hybrid, ipinfo bool) ([]inventory.Fi
 			exists = false
 		}
 		if exists && old.BuildEpoch > f.BuildEpoch {
-			return nil, errors.New("database build timestamp moved backwards")
+			return nil, errBuildRollback
 		}
 		if transfer, ok := t.transfers[f.Path]; ok {
 			f.DownloadedAt = transfer.DownloadedAt
@@ -66,7 +66,7 @@ func (t *tracking) collect(provider string, hybrid, ipinfo bool) ([]inventory.Fi
 			f.SourceRef = transfer.SourceRef
 			f.Action = transfer.Action
 		} else {
-			// geoipupdate handles its own conditional protocol and does not expose
+			// MaxMind updates compare checksums instead and do not expose
 			// HTTP validators. Preserve known dates for unchanged bytes.
 			f.CheckedAt = now
 			f.SourceRef = "geoipupdate/GeoLite2-" + strings.TrimSuffix(filepath.Base(f.Path), ".mmdb")
@@ -103,6 +103,14 @@ func validator(raw, secret string) string {
 		return ""
 	}
 	return raw
+}
+
+var errBuildRollback = errors.New("database build timestamp moved backwards")
+
+type httpStatusError int
+
+func (e httpStatusError) Error() string {
+	return fmt.Sprintf("database download returned HTTP %d", int(e))
 }
 
 func (u *Updater) fetch(ctx context.Context, endpoint, path string, compressed bool, limit int64) error {
@@ -156,7 +164,7 @@ func (u *Updater) fetch(ctx context.Context, endpoint, path string, compressed b
 		}
 	} else {
 		if resp.StatusCode != http.StatusOK {
-			return fmt.Errorf("database download returned HTTP %d", resp.StatusCode)
+			return httpStatusError(resp.StatusCode)
 		}
 		var reader io.Reader = resp.Body
 		if compressed {

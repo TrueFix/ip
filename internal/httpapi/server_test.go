@@ -1,7 +1,9 @@
 package httpapi
 
 import (
+	"cmp"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"net/netip"
@@ -21,8 +23,8 @@ type timedStore struct{ fakeStore }
 
 func (t timedStore) Lookup(ip netip.Addr) (geo.Response, error) {
 	r, err := t.fakeStore.Lookup(ip)
-	r.Timings = geo.LookupTimings{Total: 10 * time.Microsecond, MaxMind: 2 * time.Microsecond, DBIP: 3 * time.Microsecond, IPInfo: time.Microsecond, MaxMindCalled: true, DBIPCalled: true, IPInfoCalled: true}
-	r.IPInfoUsed = true
+	r.Timings = geo.LookupTimings{Total: 10 * time.Microsecond, MaxMind: 2 * time.Microsecond, DBIP: 3 * time.Microsecond, IPInfo: time.Microsecond, MaxMindCalled: true, DBIPCalled: true, IPInfoCalled: true, Lists: time.Microsecond, ListsCalled: true}
+	r.IPInfoUsed, r.TimezoneFromMap = true, true
 	return r, err
 }
 
@@ -32,7 +34,7 @@ func TestServerTimingAndIPInfoAttribution(t *testing.T) {
 	c.CORSOrigin = "*"
 	s := New(c, timedStore{fakeStore{ready: true}})
 	w := request(s.Handler(), "/1.1.1.1")
-	for _, source := range []string{"lookup", "maxmind", "dbip", "ipinfo"} {
+	for _, source := range []string{"lookup", "maxmind", "dbip", "ipinfo", "lists"} {
 		if !strings.Contains(w.Header().Get("Server-Timing"), source+";dur=") {
 			t.Fatal("missing stage timing")
 		}
@@ -40,9 +42,17 @@ func TestServerTimingAndIPInfoAttribution(t *testing.T) {
 	if !strings.Contains(w.Header().Get("Link"), "https://ipinfo.io/") || !strings.Contains(w.Header().Get("Access-Control-Expose-Headers"), "Server-Timing") {
 		t.Fatal("missing IPinfo attribution or exposed timing header")
 	}
+	if !strings.Contains(w.Header().Get("Link"), "https://www.openstreetmap.org/copyright") {
+		t.Fatal("missing timezone map attribution")
+	}
 	metrics := request(s.MetricsHandler(), "/metrics").Body.String()
-	if !strings.Contains(metrics, `myip_geoip_lookup_duration_seconds_count{source="ipinfo"} 1`) {
-		t.Fatal("missing source timing metric")
+	for _, metric := range []string{`lookup_duration_seconds_count{source="ipinfo"} 1`, `lookup_duration_seconds_count{source="lists"} 1`} {
+		if !strings.Contains(metrics, "myip_geoip_"+metric) {
+			t.Fatal("missing source timing metric")
+		}
+	}
+	if !strings.Contains(metrics, `myip_database_checked_timestamp_seconds{edition="hosting",provider="aws"} 0`) {
+		t.Fatal("missing address list metric")
 	}
 }
 
@@ -53,7 +63,7 @@ func (f fakeStore) Lookup(ip netip.Addr) (geo.Response, error) {
 }
 func testConfig(t *testing.T) Config {
 	t.Helper()
-	return Config{Provider: "dbip", ProxyHeader: "X-Forwarded-For", RPM: 300, Rate: 5, Burst: 100, MaxClients: 10, DataDir: t.TempDir()}
+	return Config{Provider: "dbip", ProxyHeader: "X-Forwarded-For", DataDir: t.TempDir()}
 }
 func request(h http.Handler, path string) *httptest.ResponseRecorder {
 	r := httptest.NewRequest("GET", path, nil)
@@ -63,55 +73,42 @@ func request(h http.Handler, path string) *httptest.ResponseRecorder {
 	return w
 }
 
-func TestDisabledRateLimitsAllowRepeatedHTTPRequests(t *testing.T) {
-	c := testConfig(t)
-	c.RateLimitDisabled = true
-	c.RPM, c.Rate, c.Burst, c.MaxClients = 1, 1, 1, 1
-	s := New(c, fakeStore{ready: true})
-	h := s.Handler()
-	for i := range 100 {
-		r := httptest.NewRequest("GET", "/8.8.8.8", nil)
-		if i%2 == 0 {
-			r.RemoteAddr = "8.8.8.8:12345"
-		} else {
-			r.RemoteAddr = "1.1.1.1:12345"
-		}
-		w := httptest.NewRecorder()
-		h.ServeHTTP(w, r)
-		if w.Code != http.StatusOK || w.Header().Get("Retry-After") != "" {
-			t.Fatalf("disabled limits affected HTTP response: %d %s", w.Code, w.Body.String())
+type namedStore struct{ fakeStore }
+
+func (namedStore) Lookup(ip netip.Addr) (geo.Response, error) {
+	org := "AT&T <Services>"
+	return geo.Response{IP: ip.String(), Success: true, Connection: geo.Connection{Org: &org}}, nil
+}
+
+func TestJSONIsReadableWithoutFormatting(t *testing.T) {
+	s := New(testConfig(t), namedStore{fakeStore{ready: true}})
+	for path, want := range map[string]string{
+		"/8.8.8.8":  "{\n    \"ip\": \"8.8.8.8\",\n    \"success\": true,\n",
+		"/healthz":  "{\n    \"success\": true\n}\n",
+		"/10.0.0.1": "{\n    \"success\": false,\n    \"code\": \"reserved_ip\",\n    \"message\": \"Reserved or non-public IP address\"\n}\n",
+		"/docs":     "{\n    \"build\": {\n        ",
+	} {
+		if body := request(s.Handler(), path).Body.String(); !strings.HasPrefix(body, want) {
+			t.Errorf("%s: unexpected formatting:\n%s", path, body)
 		}
 	}
-	if s.limiter.Stats() != (LimitStats{}) {
-		t.Fatal("disabled HTTP limiter tracked clients")
+	if body := request(s.Handler(), "/8.8.8.8").Body.String(); !strings.Contains(body, "\n        \"org\": \"AT&T <Services>\"") {
+		t.Errorf("nested value not readable:\n%s", body)
+	}
+	if body := request(s.MetricsHandler(), "/databases").Body.String(); !strings.HasPrefix(body, "{\n    \"") {
+		t.Errorf("/databases: unexpected formatting:\n%s", body)
 	}
 }
 
-func TestZeroRPMHTTPBehavior(t *testing.T) {
-	for _, disabled := range []bool{false, true} {
-		c := testConfig(t)
-		c.RPM = 0
-		c.RateLimitDisabled = disabled
-		s := New(c, fakeStore{ready: true})
-		h := s.Handler()
-		for range 3 {
-			w := request(h, "/8.8.8.8")
-			if disabled {
-				if w.Code != http.StatusOK {
-					t.Fatalf("disabled zero-RPM lookup: %d", w.Code)
-				}
-			} else if w.Code != http.StatusTooManyRequests || w.Header().Get("Retry-After") == "" {
-				t.Fatalf("enabled zero-RPM lookup: %d, Retry-After=%s", w.Code, w.Header().Get("Retry-After"))
-			}
-		}
-		if w := request(h, "/healthz"); w.Code != http.StatusOK {
-			t.Fatalf("zero RPM blocked readiness: %d", w.Code)
-		}
-		if w := request(s.MetricsHandler(), "/metrics"); w.Code != http.StatusOK {
-			t.Fatalf("zero RPM blocked metrics: %d", w.Code)
+func TestRequestsAreNotLimited(t *testing.T) {
+	h := New(testConfig(t), fakeStore{ready: true}).Handler()
+	for range 1000 {
+		if w := request(h, "/8.8.8.8"); w.Code != http.StatusOK {
+			t.Fatalf("repeated request rejected: %d %s", w.Code, w.Body.String())
 		}
 	}
 }
+
 func TestRoutes(t *testing.T) {
 	s := New(testConfig(t), fakeStore{ready: true})
 	h := s.Handler()
@@ -160,35 +157,49 @@ func TestRoutes(t *testing.T) {
 		t.Fatalf("public inventory status = %d, want 404", public.Code)
 	}
 }
-func TestFailureStatus(t *testing.T) {
+func TestErrors(t *testing.T) {
 	for _, tc := range []struct {
-		err    error
-		status int
-	}{{geo.ErrUnavailable, 503}, {geo.ErrNotFound, 404}} {
-		s := New(testConfig(t), fakeStore{err: tc.err})
-		if got := request(s.Handler(), "/1.1.1.1").Code; got != tc.status {
-			t.Fatal(got)
+		method, path, host, forwarded string
+		err                           error
+		status                        int
+		code                          string
+	}{
+		{path: "/nonsense", status: 400, code: "invalid_ip"},
+		{path: "/10.0.0.1", status: 400, code: "reserved_ip"},
+		{path: "/", forwarded: "nonsense", status: 400, code: "invalid_client_ip"},
+		{path: "/", host: "bad/host", status: 400, code: "invalid_origin"},
+		{path: "/a/b", status: 404, code: "not_found"},
+		{path: "/flags/zz.svg", status: 404, code: "not_found"},
+		{path: "/docs/missing.js", status: 404, code: "not_found"},
+		{path: "/metrics", status: 404, code: "not_found"},
+		{path: "/1.1.1.1", err: geo.ErrNotFound, status: 404, code: "ip_not_found"},
+		{path: "/1.1.1.1", method: "DELETE", status: 405, code: "method_not_allowed"},
+		{path: "/1.1.1.1", err: errors.New("private detail"), status: 500, code: "internal_error"},
+		{path: "/1.1.1.1", err: geo.ErrUnavailable, status: 503, code: "unavailable"},
+		{path: "/healthz", status: 503, code: "unavailable"},
+	} {
+		c := testConfig(t)
+		c.TrustedProxies = []netip.Prefix{netip.MustParsePrefix("8.8.8.8/32")}
+		r := httptest.NewRequest(cmp.Or(tc.method, "GET"), tc.path, nil)
+		r.RemoteAddr = "8.8.8.8:12345"
+		r.Host = cmp.Or(tc.host, r.Host)
+		if tc.forwarded != "" {
+			r.Header.Set("X-Forwarded-For", tc.forwarded)
+		}
+		w := httptest.NewRecorder()
+		New(c, fakeStore{err: tc.err}).Handler().ServeHTTP(w, r)
+		var body struct {
+			Success       *bool
+			Code, Message string
+		}
+		if err := json.Unmarshal(w.Body.Bytes(), &body); err != nil {
+			t.Fatal(err)
+		}
+		if w.Code != tc.status || body.Code != tc.code || body.Success == nil || *body.Success || body.Message == "" || strings.Contains(body.Message, "private") {
+			t.Errorf("%s %s: got %d %s, want %d %s", tc.method, tc.path, w.Code, w.Body.String(), tc.status, tc.code)
 		}
 	}
-	s := New(testConfig(t), fakeStore{})
-	if got := request(s.Handler(), "/healthz").Code; got != 503 {
-		t.Fatal(got)
-	}
 }
-func TestRateLimit(t *testing.T) {
-	c := testConfig(t)
-	c.Burst = 1
-	s := New(c, fakeStore{ready: true})
-	h := s.Handler()
-	if request(h, "/").Code != 200 {
-		t.Fatal("first request failed")
-	}
-	w := request(h, "/")
-	if w.Code != 429 || w.Header().Get("Retry-After") == "" {
-		t.Fatal("not rate limited")
-	}
-}
-
 func TestHybridAttribution(t *testing.T) {
 	c := testConfig(t)
 	c.Provider = "maxmind"
@@ -205,28 +216,7 @@ func TestHybridAttribution(t *testing.T) {
 		t.Fatal("DB-IP-only response credits unused provider")
 	}
 }
-func TestLimiterCapacityAndIPv6(t *testing.T) {
-	l := NewLimiter(300, 1, 1, 1)
-	now := time.Now()
-	if !l.Allow(netip.MustParseAddr("2001:4860::1"), now) {
-		t.Fatal("initial denial")
-	}
-	if l.Allow(netip.MustParseAddr("2001:4860::2"), now) {
-		t.Fatal("IPv6 rotation bypass")
-	}
-	if l.Allow(netip.MustParseAddr("8.8.8.8"), now) {
-		t.Fatal("capacity exceeded")
-	}
-	if !l.Allow(netip.MustParseAddr("8.8.8.8"), now.Add(11*time.Minute)) {
-		t.Fatal("idle entries not cleaned")
-	}
-}
-func TestConfigRejectsNaNAndTrustAllIsExplicit(t *testing.T) {
-	t.Setenv("RATE_LIMIT_RPS", "NaN")
-	if _, err := LoadConfig(); err == nil {
-		t.Fatal("accepted NaN")
-	}
-	t.Setenv("RATE_LIMIT_RPS", "5")
+func TestProxiesAreNotTrustedByDefault(t *testing.T) {
 	t.Setenv("TRUSTED_PROXIES", "")
 	c, err := LoadConfig()
 	if err != nil {
@@ -238,26 +228,16 @@ func TestConfigRejectsNaNAndTrustAllIsExplicit(t *testing.T) {
 }
 
 func TestPublicMonitoringPathsAlwaysHidden(t *testing.T) {
-	for _, rpm := range []int{0, 300} {
-		c := testConfig(t)
-		c.RPM = rpm
-		s := New(c, fakeStore{ready: false})
-		for _, path := range []string{"/metrics", "/databases"} {
-			for _, method := range []string{http.MethodGet, http.MethodHead} {
-				r := httptest.NewRequest(method, path, nil)
-				r.RemoteAddr = "8.8.8.8:12345"
-				w := httptest.NewRecorder()
-				s.Handler().ServeHTTP(w, r)
-				if w.Code != http.StatusNotFound {
-					t.Errorf("RPM %d, %s %s: status %d, want 404", rpm, method, path, w.Code)
-				}
-				if w.Header().Get("Retry-After") != "" {
-					t.Errorf("%s unexpectedly rate limited", path)
-				}
+	s := New(testConfig(t), fakeStore{ready: false})
+	for _, path := range []string{"/metrics", "/databases"} {
+		for _, method := range []string{http.MethodGet, http.MethodHead} {
+			r := httptest.NewRequest(method, path, nil)
+			r.RemoteAddr = "8.8.8.8:12345"
+			w := httptest.NewRecorder()
+			s.Handler().ServeHTTP(w, r)
+			if w.Code != http.StatusNotFound {
+				t.Errorf("%s %s: status %d, want 404", method, path, w.Code)
 			}
-		}
-		if stats := s.limiter.Stats(); stats.Clients != 0 || stats.DeniedRPM != 0 {
-			t.Fatalf("monitoring paths reached limiter: %+v", stats)
 		}
 	}
 }

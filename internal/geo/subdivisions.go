@@ -16,18 +16,43 @@ type subdivision struct {
 }
 type subdivisionKey struct{ country, name string }
 
-var subdivisionCodes = loadSubdivisionCodes()
+// regionAliases holds the names providers use where they differ from ISO, such
+// as Bavaria for Bayern, and the words they append, as in "Kano State".
+type regionAliases struct {
+	Suffixes map[string][]string            `json:"suffixes"`
+	Names    map[string]map[string][]string `json:"names"`
+}
 
-func loadSubdivisionCodes() map[subdivisionKey]string {
-	b, err := assets.Files.ReadFile("subdivisions.json")
-	if err != nil {
-		panic(err)
+var subdivisionCodes, regionSuffixes = loadSubdivisionCodes()
+
+func loadSubdivisionCodes() (map[subdivisionKey]string, map[string][]string) {
+	load := func(name string, v any) {
+		b, err := assets.Files.ReadFile(name)
+		if err == nil {
+			err = json.Unmarshal(b, v)
+		}
+		if err != nil {
+			panic(err)
+		}
 	}
 	var records []subdivision
-	if err := json.Unmarshal(b, &records); err != nil {
-		panic(err)
+	load("subdivisions.json", &records)
+	var aliases regionAliases
+	load("region-aliases.json", &aliases)
+	index := indexSubdivisions(records)
+	for country, codes := range aliases.Names {
+		for code, names := range codes {
+			for _, name := range names {
+				index[subdivisionKey{country, normalizeRegionName(name)}] = code
+			}
+		}
 	}
-	return indexSubdivisions(records)
+	for _, words := range aliases.Suffixes {
+		for i, word := range words {
+			words[i] = " " + normalizeRegionName(word)
+		}
+	}
+	return index, aliases.Suffixes
 }
 
 func normalizeRegionName(name string) string {
@@ -65,5 +90,15 @@ func indexSubdivisions(records []subdivision) map[subdivisionKey]string {
 }
 
 func regionCodeFor(country, name string) *string {
-	return str(subdivisionCodes[subdivisionKey{strings.ToUpper(strings.TrimSpace(country)), normalizeRegionName(name)}])
+	country, name = strings.ToUpper(strings.TrimSpace(country)), normalizeRegionName(name)
+	code, known := subdivisionCodes[subdivisionKey{country, name}]
+	if known {
+		return str(code)
+	}
+	for _, suffix := range regionSuffixes[country] {
+		if base, ok := strings.CutSuffix(name, suffix); ok {
+			return str(subdivisionCodes[subdivisionKey{country, base}])
+		}
+	}
+	return nil
 }

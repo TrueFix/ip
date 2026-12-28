@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/TrueFix/myip/internal/buildinfo"
+	"github.com/TrueFix/myip/internal/config"
 	"github.com/TrueFix/myip/internal/geo"
 	"github.com/TrueFix/myip/internal/httpapi"
 )
@@ -24,7 +25,11 @@ func main() {
 		fmt.Println(buildinfo.String())
 		return
 	}
-	if err := run(); err != nil {
+	err := config.LoadDotEnv(".env")
+	if err == nil {
+		err = run()
+	}
+	if err != nil {
 		slog.Error("service stopped", "error", err)
 		os.Exit(1)
 	}
@@ -42,6 +47,23 @@ func run() error {
 	}
 	ctx, cancel := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
 	defer cancel()
+	updated := make(chan struct{}, 1)
+	updateDone := make(chan struct{})
+	go func() {
+		defer close(updateDone)
+		if !c.UpdateOnStart {
+			return
+		}
+		slog.Info("fetching databases")
+		if err := updateDatabases(ctx); err != nil {
+			if ctx.Err() == nil {
+				slog.Error("startup database fetch failed; continuing with existing databases", "error", err)
+			}
+			return
+		}
+		slog.Info("startup database fetch completed")
+		updated <- struct{}{}
+	}()
 	reloadDone := make(chan struct{})
 	go func() {
 		defer close(reloadDone)
@@ -51,10 +73,11 @@ func run() error {
 			select {
 			case <-ctx.Done():
 				return
+			case <-updated:
 			case <-tick.C:
-				if err := store.Reload(); err != nil {
-					slog.Warn("database reload failed; preserving current readers")
-				}
+			}
+			if err := store.Reload(); err != nil {
+				slog.Warn("database reload failed; preserving current readers")
 			}
 		}
 	}()
@@ -84,5 +107,9 @@ func run() error {
 		}
 	}
 	<-reloadDone
+	select {
+	case <-updateDone:
+	case <-shutdown.Done():
+	}
 	return result
 }

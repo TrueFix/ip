@@ -8,6 +8,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"time"
 
@@ -31,7 +32,47 @@ type File struct {
 	Action       string    `json:"action"`
 }
 
-func Specs(provider string, hybrid, ipinfo bool) []Spec {
+// Lists are the address lists that operators publish about their own networks,
+// with what a listed address is used for as the edition. Each list has its own
+// file, so that a problem with one source leaves the others alone.
+var Lists = []Spec{
+	{"tor", "tor", "lists/tor.txt"},
+	{"apple", "relay", "lists/apple.txt"},
+	{"aws", "hosting", "lists/aws.txt"},
+	{"azure", "hosting", "lists/azure.txt"},
+	{"digitalocean", "hosting", "lists/digitalocean.txt"},
+	{"google", "hosting", "lists/google.txt"},
+	{"linode", "hosting", "lists/linode.txt"},
+	{"oracle", "hosting", "lists/oracle.txt"},
+	{"vultr", "hosting", "lists/vultr.txt"},
+}
+
+// ListURLs says where each of the Lists comes from. The updater downloads them
+// from here, and /docs publishes the links.
+var ListURLs = map[string]string{
+	"tor":          "https://check.torproject.org/torbulkexitlist",
+	"apple":        "https://mask-api.icloud.com/egress-ip-ranges.csv",
+	"aws":          "https://ip-ranges.amazonaws.com/ip-ranges.json",
+	"azure":        "https://www.microsoft.com/en-us/download/details.aspx?id=56519",
+	"digitalocean": "https://www.digitalocean.com/geo/google.csv",
+	"google":       "https://www.gstatic.com/ipranges/cloud.json",
+	"linode":       "https://geoip.linode.com/",
+	"oracle":       "https://docs.oracle.com/en-us/iaas/tools/public_ip_ranges.json",
+	"vultr":        "https://geofeed.constant.com/",
+}
+
+// ListSpecs returns the lists with the given names. Unknown names are ignored.
+func ListSpecs(names []string) []Spec {
+	var out []Spec
+	for _, list := range Lists {
+		if slices.Contains(names, list.Provider) {
+			out = append(out, list)
+		}
+	}
+	return out
+}
+
+func Specs(provider string, hybrid, ipinfo bool, lists ...string) []Spec {
 	out := []Spec{{provider, "city", "City.mmdb"}, {provider, "asn", "ASN.mmdb"}}
 	if provider == "maxmind" && hybrid {
 		out = append(out, Spec{"dbip", "city", "dbip/City.mmdb"}, Spec{"dbip", "asn", "dbip/ASN.mmdb"})
@@ -39,7 +80,7 @@ func Specs(provider string, hybrid, ipinfo bool) []Spec {
 	if provider == "maxmind" && ipinfo {
 		out = append(out, Spec{"ipinfo", "lite", "IPinfo.mmdb"})
 	}
-	return out
+	return append(out, ListSpecs(lists)...)
 }
 
 func Digest(path string) (string, int64, error) {
@@ -70,13 +111,17 @@ func Inspect(root string, s Spec) (File, error) {
 	if err != nil {
 		return File{}, err
 	}
+	f := File{Provider: s.Provider, Edition: s.Edition, Path: s.Path, SHA256: hash, Size: size, VerifiedAt: time.Now().UTC()}
+	if filepath.Ext(path) != ".mmdb" {
+		return f, nil // Address lists do not record when they were built.
+	}
 	db, err := maxminddb.Open(path)
 	if err != nil {
 		return File{}, err
 	}
-	epoch := db.Metadata.BuildEpoch
+	f.BuildEpoch = db.Metadata.BuildEpoch
 	db.Close()
-	return File{Provider: s.Provider, Edition: s.Edition, Path: s.Path, SHA256: hash, Size: size, BuildEpoch: epoch, VerifiedAt: time.Now().UTC()}, nil
+	return f, nil
 }
 
 func Matches(path string, f File) bool {

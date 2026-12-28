@@ -1,0 +1,707 @@
+{
+  "suffixes": {
+    "AG": ["Parish"],
+    "AL": ["County"],
+    "BD": ["Division"],
+    "BO": ["Department"],
+    "BT": ["District"],
+    "BZ": ["District"],
+    "CI": ["District"],
+    "CL": ["Region"],
+    "CO": ["Department"],
+    "CR": ["Province"],
+    "CU": ["Province"],
+    "DM": ["Parish"],
+    "EC": ["Province"],
+    "GD": ["Parish"],
+    "GN": ["Region"],
+    "GT": ["Department"],
+    "HN": ["Department"],
+    "HU": ["County"],
+    "IR": ["Province"],
+    "JM": ["Parish"],
+    "KE": ["County"],
+    "KG": ["Region"],
+    "LA": ["Province"],
+    "LR": ["County"],
+    "LS": ["District"],
+    "MM": ["Region", "State"],
+    "MZ": ["Province"],
+    "NA": ["Region"],
+    "NE": ["Region"],
+    "NG": ["State"],
+    "NI": ["Department"],
+    "NP": ["Province", "Pradesh"],
+    "NR": ["District"],
+    "NZ": ["Region"],
+    "PA": ["Province"],
+    "PE": ["Department"],
+    "PG": ["Province"],
+    "PY": ["Department"],
+    "RO": ["County"],
+    "RW": ["Province"],
+    "SI": ["Municipality"],
+    "SL": ["Province"],
+    "SR": ["District"],
+    "SV": ["Department"],
+    "SZ": ["Region"],
+    "TN": ["Governorate"],
+    "TR": ["Province"],
+    "TZ": ["Region"],
+    "UA": ["Oblast"],
+    "UG": ["Region"],
+    "UY": ["Department"],
+    "UZ": ["Region"],
+    "VC": ["Parish"],
+    "VN": ["Province"],
+    "YE": ["Governorate"],
+    "ZM": ["Province"],
+    "ZW": ["Province"]
+  },
+  "names": {
+    "AE": {
+      "AJ": ["Ajman"],
+      "AZ": ["Abu Dhabi"],
+      "DU": ["Dubai"],
+      "FU": ["Fujairah"],
+      "RK": ["Ras Al Khaimah"],
+      "SH": ["Sharjah"]
+    },
+    "AL": {
+      "11": ["Tirana"]
+    },
+    "AM": {
+      "ER": ["Yerevan"],
+      "KT": ["Kotayk"]
+    },
+    "AR": {
+      "C": ["Buenos Aires F.D."]
+    },
+    "AT": {
+      "2": ["Carinthia"],
+      "3": ["Lower Austria"],
+      "4": ["Upper Austria"],
+      "5": ["State of Salzburg"],
+      "6": ["Styria"],
+      "7": ["Tyrol"],
+      "9": ["Vienna", "State of Vienna"]
+    },
+    "AZ": {
+      "BA": ["Baki"]
+    },
+    "BA": {
+      "BIH": ["Federation of B&H"],
+      "SRP": ["Srpska"]
+    },
+    "BE": {
+      "BRU": ["Brussels Capital"],
+      "VLG": ["Flanders"],
+      "WAL": ["Wallonia"]
+    },
+    "BG": {
+      "22": ["Sofia-grad"]
+    },
+    "BH": {
+      "13": ["Manama"],
+      "14": ["Southern Governorate"]
+    },
+    "BR": {
+      "DF": ["Federal District"]
+    },
+    "BY": {
+      "BR": ["Brest"],
+      "HM": ["Minsk City"],
+      "HO": ["Homyel’ Voblasc’"],
+      "HR": ["Grodnenskaya"],
+      "MA": ["Mogilev"],
+      "VI": ["Vitebsk"]
+    },
+    "CH": {
+      "BS": ["Basel-City"],
+      "GE": ["Geneva"],
+      "GR": ["Grisons"],
+      "LU": ["Lucerne"],
+      "SG": ["Saint Gall"]
+    },
+    "CI": {
+      "AB": ["Abidjan Autonomous District"]
+    },
+    "CL": {
+      "AI": ["Aysén"],
+      "AR": ["Araucania"],
+      "LI": ["O'Higgins Region"],
+      "MA": ["Region of Magallanes"],
+      "RM": ["Santiago Metropolitan"]
+    },
+    "CN": {
+      "AH": ["Anhui"],
+      "BJ": ["Beijing"],
+      "CQ": ["Chongqing"],
+      "FJ": ["Fujian"],
+      "GD": ["Guangdong"],
+      "GS": ["Gansu"],
+      "GX": ["Guangxi"],
+      "GZ": ["Guizhou"],
+      "HA": ["Henan"],
+      "HB": ["Hubei"],
+      "HE": ["Hebei"],
+      "HI": ["Hainan"],
+      "HL": ["Heilongjiang"],
+      "HN": ["Hunan"],
+      "JL": ["Jilin"],
+      "JS": ["Jiangsu"],
+      "JX": ["Jiangxi"],
+      "LN": ["Liaoning"],
+      "NM": ["Inner Mongolia"],
+      "NX": ["Ningxia"],
+      "QH": ["Qinghai"],
+      "SC": ["Sichuan"],
+      "SD": ["Shandong"],
+      "SH": ["Shanghai"],
+      "SN": ["Shaanxi"],
+      "SX": ["Shanxi"],
+      "TJ": ["Tianjin"],
+      "XJ": ["Xinjiang"],
+      "XZ": ["Tibet"],
+      "YN": ["Yunnan"],
+      "ZJ": ["Zhejiang"]
+    },
+    "CO": {
+      "DC": ["Bogota D.C."],
+      "SAP": ["San Andres y Providencia"]
+    },
+    "CU": {
+      "03": ["Havana"]
+    },
+    "CY": {
+      "01": ["Nicosia"]
+    },
+    "CZ": {
+      "10": ["Prague", "Hlavní město Praha"],
+      "20": ["Central Bohemia"],
+      "31": ["South Bohemian Region"],
+      "32": ["Plzeň Region"],
+      "41": ["Carlsbad Region"],
+      "42": ["Ústí nad Labem Region"],
+      "51": ["Liberec Region"],
+      "52": ["Hradec Králové Region"],
+      "53": ["Pardubice Region", "Pardubický"],
+      "63": ["Vysočina"],
+      "64": ["South Moravian"],
+      "71": ["Olomouc Region", "Olomoucký"],
+      "72": ["Zlín"],
+      "80": ["Moravian-Silesian Region", "Moravskoslezský"]
+    },
+    "DE": {
+      "BE": ["State of Berlin"],
+      "BY": ["Bavaria"],
+      "HB": ["City state Bremen"],
+      "HE": ["Hesse"],
+      "NI": ["Lower Saxony"],
+      "NW": ["North Rhine-Westphalia"],
+      "SN": ["Saxony"],
+      "ST": ["Saxony-Anhalt"],
+      "TH": ["Thuringia"]
+    },
+    "DK": {
+      "81": ["North Denmark"],
+      "82": ["Central Jutland"],
+      "83": ["South Denmark"],
+      "84": ["Capital Region"],
+      "85": ["Zealand"]
+    },
+    "DZ": {
+      "16": ["Algiers"],
+      "28": ["Msila"]
+    },
+    "EG": {
+      "ALX": ["Alexandria"],
+      "BA": ["Red Sea"],
+      "BH": ["Beheira"],
+      "BNS": ["Beni Suweif"],
+      "C": ["Cairo"],
+      "DK": ["Dakahlia"],
+      "DT": ["Damietta"],
+      "FYM": ["Faiyum"],
+      "GH": ["Gharbia"],
+      "GZ": ["Giza"],
+      "IS": ["Ismailia"],
+      "JS": ["South Sinai"],
+      "KB": ["Qalyubia"],
+      "KFS": ["Kafr el-Sheikh"],
+      "KN": ["Qena"],
+      "MN": ["Minya"],
+      "MNF": ["Monufia"],
+      "PTS": ["Port Said"],
+      "SHG": ["Sohag"],
+      "SHR": ["Sharqia"],
+      "SUZ": ["Suez"]
+    },
+    "ES": {
+      "AN": ["Andalusia"],
+      "AS": ["Asturias"],
+      "CL": ["Castille and León"],
+      "CM": ["Castille-La Mancha"],
+      "CN": ["Canary Islands"],
+      "CT": ["Catalonia"],
+      "IB": ["Balearic Islands"],
+      "MC": ["Murcia"],
+      "MD": ["Madrid"],
+      "NC": ["Navarre"],
+      "PV": ["Basque Country"],
+      "VC": ["Valencia"]
+    },
+    "ET": {
+      "AA": ["Addis Ababa"]
+    },
+    "FI": {
+      "02": ["South Karelia"],
+      "03": ["South Ostrobothnia"],
+      "04": ["South Savo"],
+      "07": ["Central Ostrobothnia"],
+      "08": ["Central Finland"],
+      "10": ["Lapland"],
+      "12": ["Ostrobothnia"],
+      "13": ["North Karelia"],
+      "14": ["North Ostrobothnia", "Northern Ostrobothnia"],
+      "15": ["North Savo"],
+      "19": ["Southwest Finland"]
+    },
+    "FR": {
+      "20R": ["Corsica"],
+      "BRE": ["Brittany"],
+      "NAQ": ["New Aquitaine"],
+      "NOR": ["Normandy"],
+      "PAC": ["Provence-Alpes-Côte d'Azur"],
+      "PDL": ["Pays de la Loire"]
+    },
+    "GE": {
+      "TB": ["T'bilisi"]
+    },
+    "GR": {
+      "A": ["East Macedonia and Thrace"],
+      "B": ["Central Macedonia"],
+      "C": ["West Macedonia"],
+      "D": ["Epirus"],
+      "E": ["Thessaly"],
+      "F": ["Ionian Islands"],
+      "G": ["West Greece"],
+      "H": ["Central Greece"],
+      "I": ["Attica"],
+      "J": ["Peloponnese"],
+      "K": ["North Aegean"],
+      "L": ["South Aegean"],
+      "M": ["Crete"]
+    },
+    "HR": {
+      "21": ["City of Zagreb"]
+    },
+    "HU": {
+      "CS": ["Csongrád"],
+      "VE": ["Veszprém"]
+    },
+    "ID": {
+      "JB": ["West Java"],
+      "JI": ["East Java"],
+      "JK": ["Jakarta"],
+      "JT": ["Central Java"],
+      "KB": ["West Kalimantan"],
+      "KI": ["East Kalimantan"],
+      "KR": ["Riau Islands"],
+      "KS": ["South Kalimantan"],
+      "KT": ["Central Kalimantan"],
+      "KU": ["North Kalimantan"],
+      "MA": ["Maluku"],
+      "NB": ["West Nusa Tenggara"],
+      "NT": ["East Nusa Tenggara"],
+      "PA": ["Papua"],
+      "SA": ["North Sulawesi"],
+      "SB": ["West Sumatra"],
+      "SG": ["Southeast Sulawesi"],
+      "SN": ["South Sulawesi"],
+      "SS": ["South Sumatra"],
+      "ST": ["Central Sulawesi"],
+      "SU": ["North Sumatra"]
+    },
+    "IE": {
+      "C": ["Connacht"]
+    },
+    "IL": {
+      "D": ["Southern District"],
+      "HA": ["Haifa"],
+      "JM": ["Jerusalem"],
+      "M": ["Central District"],
+      "Z": ["Northern District"]
+    },
+    "IN": {
+      "AN": ["Andaman and Nicobar"],
+      "PY": ["Puducherry"]
+    },
+    "IQ": {
+      "BA": ["Basra"],
+      "NI": ["Nineveh"]
+    },
+    "IR": {
+      "03": ["East Azerbaijan"],
+      "04": ["West Azerbaijan"],
+      "09": ["Razavi Khorasan"],
+      "10": ["Isfahan"],
+      "11": ["Sistan and Baluchestan"],
+      "12": ["Kurdistan Province"],
+      "14": ["Chaharmahal and Bakhtiari"],
+      "28": ["North Khorasan"],
+      "29": ["South Khorasan Province"]
+    },
+    "IS": {
+      "1": ["Capital Region"]
+    },
+    "IT": {
+      "21": ["Piedmont"],
+      "23": ["Aosta Valley"],
+      "25": ["Lombardy"],
+      "32": ["Trentino-Alto Adige"],
+      "52": ["Tuscany"],
+      "57": ["The Marches"],
+      "75": ["Apulia"],
+      "77": ["Basilicate"],
+      "82": ["Sicily"],
+      "88": ["Sardinia"]
+    },
+    "JO": {
+      "AM": ["Amman"]
+    },
+    "JP": {
+      "07": ["Fukushima"],
+      "09": ["Tochigi"],
+      "12": ["Chiba"],
+      "17": ["Ishikawa"],
+      "18": ["Fukui"],
+      "19": ["Yamanashi"],
+      "21": ["Gifu"],
+      "22": ["Shizuoka"],
+      "23": ["Aichi"],
+      "25": ["Shiga"],
+      "32": ["Shimane"],
+      "34": ["Hiroshima"],
+      "35": ["Yamaguchi"],
+      "36": ["Tokushima"],
+      "39": ["Kochi"],
+      "40": ["Fukuoka"],
+      "46": ["Kagoshima"]
+    },
+    "KE": {
+      "30": ["Nairobi County", "Nairobi Area"]
+    },
+    "KG": {
+      "GB": ["Bishkek"]
+    },
+    "KR": {
+      "11": ["Seoul"],
+      "26": ["Busan"],
+      "27": ["Daegu"],
+      "28": ["Incheon"],
+      "29": ["Gwangju"],
+      "30": ["Daejeon"],
+      "31": ["Ulsan"],
+      "42": ["Gangwon-do"],
+      "43": ["North Chungcheong"],
+      "49": ["Jeju-do"],
+      "50": ["Sejong-si"]
+    },
+    "KW": {
+      "JA": ["Al Jahra Governorate"],
+      "KU": ["Al Asimah"]
+    },
+    "LK": {
+      "1": ["Western", "Western Province"],
+      "2": ["Central Province"]
+    },
+    "LT": {
+      "KL": ["Klaipėda County"],
+      "KU": ["Kaunas"],
+      "SA": ["Siauliai"],
+      "TE": ["Telsiai"],
+      "VL": ["Vilnius"]
+    },
+    "LU": {
+      "LU": ["Luxembourg"]
+    },
+    "LY": {
+      "TB": ["Tripoli"]
+    },
+    "MA": {
+      "02": ["Oriental"],
+      "07": ["Marrakesh-Safi"],
+      "10": ["Guelmim-Oued Noun"]
+    },
+    "MD": {
+      "CU": ["Chișinău Municipality"]
+    },
+    "MW": {
+      "C": ["Central Region"],
+      "N": ["Northern Region"],
+      "S": ["Southern Region"]
+    },
+    "MX": {
+      "CMX": ["Mexico City"],
+      "COA": ["Coahuila"],
+      "MIC": ["Michoacán"],
+      "VER": ["Veracruz"]
+    },
+    "MY": {
+      "07": ["Penang"],
+      "14": ["Kuala Lumpur"],
+      "16": ["Putrajaya"]
+    },
+    "MZ": {
+      "MPM": ["Maputo City"]
+    },
+    "NL": {
+      "FR": ["Friesland"],
+      "NB": ["North Brabant"],
+      "NH": ["North Holland"],
+      "ZH": ["South Holland"]
+    },
+    "NP": {
+      "P4": ["Gandaki Pradesh"]
+    },
+    "NZ": {
+      "MWT": ["Manawatu-Wanganui"],
+      "TAS": ["Tasman District"],
+      "WGN": ["Wellington", "Wellington Region"]
+    },
+    "OM": {
+      "BS": ["Al Batinah North"],
+      "MA": ["Muscat"]
+    },
+    "PE": {
+      "CAL": ["Callao"],
+      "CUS": ["Cuzco Department"],
+      "LIM": ["Lima region"],
+      "LMA": ["Lima Province"]
+    },
+    "PH": {
+      "05": ["Bicol Region"],
+      "11": ["Davao Region"],
+      "15": ["Cordillera"]
+    },
+    "PK": {
+      "KP": ["Khyber Pakhtunkhwa"],
+      "PB": ["Punjab"]
+    },
+    "PL": {
+      "02": ["Lower Silesia"],
+      "06": ["Lublin"],
+      "08": ["Lubusz"],
+      "10": ["Łódź Voivodeship"],
+      "12": ["Lesser Poland"],
+      "14": ["Mazovia"],
+      "16": ["Opole Voivodeship"],
+      "18": ["Subcarpathia"],
+      "20": ["Podlasie"],
+      "22": ["Pomerania"],
+      "24": ["Silesia"],
+      "28": ["Warmia-Masuria"],
+      "30": ["Greater Poland"],
+      "32": ["West Pomerania"]
+    },
+    "PT": {
+      "11": ["Lisbon"],
+      "20": ["Azores"],
+      "30": ["Madeira"]
+    },
+    "QA": {
+      "DA": ["Baladiyat ad Dawhah"],
+      "RA": ["Baladiyat ar Rayyan"],
+      "ZA": ["Al Daayen"]
+    },
+    "RO": {
+      "B": ["Bucharest"]
+    },
+    "RU": {
+      "AD": ["Adygeya Republic"],
+      "ALT": ["Altay Kray"],
+      "AMU": ["Amur Oblast"],
+      "ARK": ["Arkhangelskaya"],
+      "AST": ["Astrakhan", "Astrakhan Oblast"],
+      "BA": ["Bashkortostan Republic"],
+      "BEL": ["Belgorod Oblast"],
+      "BRY": ["Bryansk Oblast"],
+      "BU": ["Buryatiya Republic"],
+      "CE": ["Chechnya"],
+      "CHE": ["Chelyabinsk"],
+      "CU": ["Chuvash Republic"],
+      "DA": ["Dagestan"],
+      "IRK": ["Irkutsk Oblast"],
+      "IVA": ["Ivanovo", "Ivanovo Oblast"],
+      "KAM": ["Kamchatka"],
+      "KB": ["Kabardino-Balkariya Republic"],
+      "KC": ["Karachayevo-Cherkesiya Republic"],
+      "KDA": ["Krasnodar Krai", "Krasnodarskiy"],
+      "KEM": ["Kemerovo Oblast", "Kuzbass"],
+      "KGD": ["Kaliningrad", "Kaliningrad Oblast"],
+      "KGN": ["Kurgan Oblast"],
+      "KHA": ["Khabarovsk"],
+      "KHM": ["Khanty-Mansia"],
+      "KIR": ["Kirov Oblast"],
+      "KK": ["Khakasiya Republic"],
+      "KL": ["Kalmykiya Republic"],
+      "KLU": ["Kaluga", "Kaluga Oblast"],
+      "KO": ["Komi"],
+      "KOS": ["Kostroma Oblast"],
+      "KR": ["Karelia"],
+      "KRS": ["Kursk", "Kursk Oblast"],
+      "KYA": ["Krasnoyarsk Krai", "Krasnoyarskiy"],
+      "LEN": ["Leningradskaya Oblast'"],
+      "LIP": ["Lipetsk Oblast"],
+      "MAG": ["Magadan Oblast"],
+      "ME": ["Mariy-El Republic"],
+      "MO": ["Mordoviya Republic"],
+      "MOS": ["Moscow Oblast"],
+      "MOW": ["Moscow"],
+      "MUR": ["Murmansk"],
+      "NGR": ["Novgorod Oblast"],
+      "NIZ": ["Nizhny Novgorod Oblast"],
+      "NVS": ["Novosibirsk Oblast"],
+      "OMS": ["Omsk", "Omsk Oblast"],
+      "ORE": ["Orenburg Oblast"],
+      "ORL": ["Orel Oblast", "Oryol oblast"],
+      "PER": ["Perm", "Perm Krai"],
+      "PNZ": ["Penza", "Penza Oblast"],
+      "PRI": ["Primorskiy (Maritime) Kray", "Primorye"],
+      "PSK": ["Pskov Oblast"],
+      "ROS": ["Rostov"],
+      "RYA": ["Ryazan Oblast"],
+      "SA": ["Sakha"],
+      "SAK": ["Sakhalin Oblast"],
+      "SAM": ["Samara Oblast"],
+      "SAR": ["Saratov Oblast", "Saratovskaya Oblast"],
+      "SE": ["North Ossetia", "North Ossetia–Alania"],
+      "SMO": ["Smolensk Oblast", "Smolenskaya Oblast’"],
+      "SPE": ["St. Petersburg", "St.-Petersburg"],
+      "STA": ["Stavropol Kray", "Stavropol’ Kray"],
+      "SVE": ["Sverdlovsk", "Sverdlovsk Oblast"],
+      "TA": ["Tatarstan Republic"],
+      "TAM": ["Tambov Oblast"],
+      "TOM": ["Tomsk Oblast"],
+      "TUL": ["Tula", "Tula Oblast"],
+      "TVE": ["Tver Oblast", "Tver’ Oblast"],
+      "TYU": ["Tyumen Oblast", "Tyumen’ Oblast"],
+      "UD": ["Udmurtiya Republic"],
+      "ULY": ["Ulyanovsk"],
+      "VGG": ["Volgograd Oblast"],
+      "VLA": ["Vladimir", "Vladimir Oblast"],
+      "VLG": ["Vologda Oblast"],
+      "VOR": ["Voronezh Oblast", "Voronezj"],
+      "YAN": ["Yamalo-Nenets"],
+      "YAR": ["Yaroslavl Oblast"],
+      "ZAB": ["Zabaykalskiy (Transbaikal) Kray"]
+    },
+    "RW": {
+      "01": ["Kigali"]
+    },
+    "SA": {
+      "01": ["Riyadh Region"],
+      "02": ["Mecca Region"],
+      "03": ["Medina Region"],
+      "04": ["Eastern Province"],
+      "05": ["Al-Qassim Region"],
+      "06": ["Ha'il Region"],
+      "07": ["Tabuk Region"],
+      "09": ["Jazan Region"],
+      "10": ["Najran Region"],
+      "11": ["Al Bahah Region"],
+      "12": ["Al Jouf"],
+      "14": ["'Asir Region"]
+    },
+    "SD": {
+      "KH": ["Khartoum"]
+    },
+    "SE": {
+      "AB": ["Stockholm"],
+      "AC": ["Västerbotten"],
+      "BD": ["Norrbotten"],
+      "C": ["Uppsala"],
+      "D": ["Södermanland"],
+      "E": ["Östergötland"],
+      "F": ["Jönköping"],
+      "G": ["Kronoberg"],
+      "H": ["Kalmar"],
+      "I": ["Gotland"],
+      "K": ["Blekinge"],
+      "M": ["Skåne"],
+      "N": ["Halland"],
+      "O": ["Västra Götaland"],
+      "S": ["Värmland"],
+      "T": ["Örebro"],
+      "U": ["Västmanland"],
+      "W": ["Dalarna"],
+      "X": ["Gävleborg"],
+      "Y": ["Västernorrland"],
+      "Z": ["Jämtland"]
+    },
+    "SK": {
+      "BC": ["Banska Bystrica", "Banská Bystrica Region"],
+      "BL": ["Bratislava", "Bratislava Region"],
+      "KI": ["Kosice", "Košice Region"],
+      "NI": ["Nitra Region"],
+      "PV": ["Prešov Region"],
+      "TA": ["Trnava Region"],
+      "TC": ["Trenčín Region"],
+      "ZI": ["Zilina", "Žilina Region"]
+    },
+    "SY": {
+      "DI": ["Damascus Governorate"]
+    },
+    "TG": {
+      "M": ["Maritime"]
+    },
+    "TH": {
+      "10": ["Bangkok"],
+      "31": ["Buriram"]
+    },
+    "UA": {
+      "05": ["Vinnytsia"],
+      "07": ["Volyn"],
+      "09": ["Luhansk"],
+      "12": ["Dnipropetrovsk", "Dnipropetrovsk Oblast"],
+      "14": ["Donetsk"],
+      "18": ["Zhytomyr Oblast"],
+      "21": ["Zakarpattia"],
+      "23": ["Zaporizhzhia"],
+      "26": ["Ivano-Frankivsk"],
+      "30": ["Kyiv City"],
+      "32": ["Kyiv Oblast"],
+      "35": ["Kirovohrad"],
+      "46": ["Lviv"],
+      "48": ["Mykolaiv", "Mykolayiv Oblast"],
+      "51": ["Odesa", "Odessa"],
+      "53": ["Poltava"],
+      "56": ["Rivne Oblast"],
+      "59": ["Sumy"],
+      "61": ["Ternopil"],
+      "63": ["Kharkiv", "Kharkivs’ka Oblast’"],
+      "65": ["Kherson"],
+      "68": ["Khmelnytskyi"],
+      "71": ["Cherkasy"],
+      "74": ["Chernihiv Oblast"],
+      "77": ["Chernivtsi"]
+    },
+    "VE": {
+      "A": ["Distrito Federal"]
+    },
+    "VN": {
+      "33": ["Dak Lak"],
+      "35": ["Lam Dong"],
+      "39": ["Dong Nai"],
+      "45": ["Dong Thap"],
+      "CT": ["Can Tho City"],
+      "DN": ["Da Nang City"],
+      "HN": ["Hanoi"],
+      "SG": ["Ho Chi Minh City (HCMC)"]
+    },
+    "ZA": {
+      "NW": ["North West"]
+    }
+  }
+}

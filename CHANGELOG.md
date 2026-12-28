@@ -2,7 +2,22 @@
 
 ## Unreleased
 
+- **Breaking:** remove built-in rate limiting, its `RATELIMIT_ENABLE` and `RATE_LIMIT_*` settings (now ignored) and the `myip_rate_limit_*` metrics. Limit public traffic at your reverse proxy.
+- Fetch new databases from the enabled sources each time a native `myip` starts, in the background. Set `UPDATE_ON_START=false` to turn it off; the Docker image does, because its updater container already fetches on start.
+- Read `.env` from the current directory in the native `myip`, `updater` and `bench` commands. Exported variables take priority.
+- Download MaxMind databases without the separate `geoipupdate` program, and say whether a failure was caused by credentials, permissions, the daily limit or the network. Only the legacy `GEOIPUPDATE_CONFIG_FILE` still needs the program.
 - Use only the matching `CHANGELOG.md` version section for GitHub release notes, including reruns.
+- Use the previous DB-IP release until the current month's is published, and keep the last verified DB-IP/IPinfo files, retrying hourly, when their updates fail, stall or are invalid in MaxMind mode.
+- Stop reporting an integrity failure when the updater removes a superseded snapshot before the API has loaded its replacement.
+- Report why update auditing failed and document how to recover lost audit history.
+- Serve a documentation website at `/docs` in browsers, with a live lookup, tested examples, a field reference and a page naming the source of every security flag. Other clients still receive JSON, which links to the same sources under `security_lists`. Set `ENABLE_DOCS=false` to turn `/docs` off.
+- Indent JSON responses with four spaces and stop escaping `&`, `<` and `>`, so they are readable without a formatter.
+- Correct calling codes for Vatican City, Western Sahara and Saint Helena.
+- Add `security.tor`, `security.relay` and `security.hosting` to lookups, from address lists that the Tor Project, Apple and seven cloud companies publish. Updates now download these lists; set `SECURITY_LISTS=false` to contact none of those sites. v1.0.0 and older cannot read snapshots that contain lists, so follow the [rollback steps](deploy/PRODUCTION.md#updates-and-rollback) before downgrading.
+- Add `accuracy_radius`, `registered_country`, `registered_country_code`, `currency`, `connection.network` and `timezone.current_time` to lookups.
+- Fill in missing timezones offline from the city's coordinates, and recognize common English region names for `region_code`. Over 128,000 routed IPv4 addresses in MaxMind mode, missing timezones fell from 36% to 0% and missing region codes from 15% to 2%.
+- Add a stable `code`, such as `invalid_ip` or `reserved_ip`, to JSON errors.
+- Read only English place names from the databases, so lookups stay about as fast as in v1.0.0 despite the new fields.
 
 ## v1.0.0 — 2026-11-04
 

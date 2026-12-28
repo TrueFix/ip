@@ -88,6 +88,17 @@ class DeploymentTest(unittest.TestCase):
         self.assertTrue(services["updater"]["healthcheck"]["disable"])
         self.assertTrue(all(port["target"] != 9090 for port in services["api"].get("ports", [])))
 
+    def test_address_lists_can_be_turned_off(self):
+        for template in ("compose.dbip.yml", "compose.maxmind.yml", "../compose.yml"):
+            for setting, expected in (({}, "true"), ({"SECURITY_LISTS": "false"}, "false")):
+                with self.subTest(template=template, expected=expected):
+                    result = self.config(template, {
+                        "MAXMIND_ACCOUNT_ID": "123", "MAXMIND_LICENSE_KEY": "test-license-value", **setting,
+                    })
+                    self.assertEqual(result.returncode, 0, result.stderr)
+                    services = json.loads(result.stdout)["services"]
+                    self.assertEqual(services["updater"]["environment"]["SECURITY_LISTS"], expected)
+
     def test_docker_environment_overrides_are_removed(self):
         for template in ("compose.dbip.yml", "compose.maxmind.yml", "../compose.yml"):
             with self.subTest(template=template):
@@ -96,13 +107,9 @@ class DeploymentTest(unittest.TestCase):
                     "MAXMIND_LICENSE_KEY": "test-license-value",
                     "IMAGE_TAG": "unused", "BIND_ADDRESS": "0.0.0.0",
                     "PORT": "9999", "DATA_VOLUME": "/unused",
-                    "RATE_LIMIT_RPM": "0",
-                    "RATELIMIT_ENABLE": "false",
                 })
                 self.assertEqual(result.returncode, 0, result.stderr)
                 services = json.loads(result.stdout)["services"]
-                self.assertEqual(services["api"]["environment"]["RATE_LIMIT_RPM"], "0")
-                self.assertEqual(services["api"]["environment"]["RATELIMIT_ENABLE"], "false")
                 self.assertEqual(services["api"]["ports"][0]["host_ip"], "127.0.0.1")
                 self.assertEqual(str(services["api"]["ports"][0]["published"]), "8080")
                 for service in services.values():

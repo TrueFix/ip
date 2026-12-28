@@ -27,9 +27,16 @@ type Manifest struct {
 	Hybrid     bool             `json:"hybrid,omitempty"`
 	DBIPMonth  string           `json:"dbip_month,omitempty"`
 	IPInfo     bool             `json:"ipinfo,omitempty"`
+	Lists      []string         `json:"lists,omitempty"`
 	AuditRunID int64            `json:"audit_run_id,omitempty"`
 	Files      []inventory.File `json:"files,omitempty"`
 }
+
+// Specs describes the files the snapshot must contain.
+func (m Manifest) Specs() []inventory.Spec {
+	return inventory.Specs(m.Provider, m.Hybrid, m.IPInfo, m.Lists...)
+}
+
 type UpdateStatus struct {
 	LastAttempt time.Time        `json:"last_attempt"`
 	LastSuccess time.Time        `json:"last_success"`
@@ -39,16 +46,23 @@ type UpdateStatus struct {
 	Files       []inventory.File `json:"files,omitempty"`
 }
 type Store struct {
-	reloadMu                  sync.Mutex
-	mu                        sync.RWMutex
-	dir, provider             string
-	manifest                  Manifest
+	reloadMu      sync.Mutex
+	mu            sync.RWMutex
+	dir, provider string
+	manifest      Manifest
+	readers
+	ispFromASN      bool
+	integrityAt     time.Time
+	integrityFailed bool
+}
+
+// readers are the open databases of one snapshot. Only city and asn are always
+// present. lists has the merged blocks of each kind of address list.
+type readers struct {
 	city, asn                 *maxminddb.Reader
 	fallbackCity, fallbackASN *maxminddb.Reader
 	ipinfo                    *maxminddb.Reader
-	ispFromASN                bool
-	integrityAt               time.Time
-	integrityFailed           bool
+	lists                     map[string][]netip.Prefix
 }
 
 type Options struct{ ISPFromASN bool }
@@ -62,65 +76,80 @@ func NewStore(dir, provider string, options ...Options) *Store {
 }
 
 func OpenPair(dir, provider string) (*maxminddb.Reader, *maxminddb.Reader, error) {
-	c, err := maxminddb.Open(filepath.Join(dir, "City.mmdb"))
+	c, err := OpenEdition(filepath.Join(dir, "City.mmdb"), provider, "city")
 	if err != nil {
 		return nil, nil, err
 	}
-	a, err := maxminddb.Open(filepath.Join(dir, "ASN.mmdb"))
+	a, err := OpenEdition(filepath.Join(dir, "ASN.mmdb"), provider, "asn")
 	if err != nil {
 		c.Close()
 		return nil, nil, err
-	}
-	ok := strings.Contains(strings.ToLower(c.Metadata.DatabaseType), "city") && strings.Contains(strings.ToLower(a.Metadata.DatabaseType), "asn")
-	if provider == "maxmind" {
-		ok = c.Metadata.DatabaseType == "GeoLite2-City" && a.Metadata.DatabaseType == "GeoLite2-ASN"
-	}
-	if !ok {
-		c.Close()
-		a.Close()
-		return nil, nil, errors.New("unexpected database types")
-	}
-	if err := c.Verify(); err != nil {
-		c.Close()
-		a.Close()
-		return nil, nil, fmt.Errorf("city validation: %w", err)
-	}
-	if err := a.Verify(); err != nil {
-		c.Close()
-		a.Close()
-		return nil, nil, fmt.Errorf("ASN validation: %w", err)
 	}
 	return c, a, nil
 }
 
+// OpenEdition validates the type and integrity of a single city or asn database.
+func OpenEdition(path, provider, edition string) (*maxminddb.Reader, error) {
+	db, err := maxminddb.Open(path)
+	if err != nil {
+		return nil, err
+	}
+	ok := strings.Contains(strings.ToLower(db.Metadata.DatabaseType), edition)
+	if provider == "maxmind" {
+		ok = db.Metadata.DatabaseType == map[string]string{"city": "GeoLite2-City", "asn": "GeoLite2-ASN"}[edition]
+	}
+	if !ok {
+		db.Close()
+		return nil, fmt.Errorf("unexpected %s database type", edition)
+	}
+	if err := db.Verify(); err != nil {
+		db.Close()
+		return nil, fmt.Errorf("%s validation: %w", edition, err)
+	}
+	return db, nil
+}
+
+// Reload loads a newly published snapshot, or periodically re-verifies the
+// loaded one. The updater may delete the loaded snapshot's files once it has
+// published a replacement, so a replacement always takes precedence: missing
+// superseded files are not an integrity failure.
 func (s *Store) Reload() error {
 	s.reloadMu.Lock()
 	defer s.reloadMu.Unlock()
+	replaced, err := s.loadPublished()
+	if replaced {
+		// A valid replacement also recovers an unhealthy previous snapshot.
+		return nil
+	}
 	// The loaded snapshot must remain trustworthy even if publication is missing,
 	// malformed, or points at an unusable replacement.
-	integrityErr := s.verifyLoaded()
+	return errors.Join(s.verifyLoaded(), err)
+}
+
+// loadPublished loads the published snapshot when it differs from the loaded
+// one, and reports whether it did. The caller holds reloadMu.
+func (s *Store) loadPublished() (bool, error) {
 	b, err := os.ReadFile(filepath.Join(s.dir, "current.json"))
 	if err != nil {
-		return errors.Join(integrityErr, err)
+		return false, err
 	}
 	var m Manifest
 	if err := json.Unmarshal(b, &m); err != nil {
-		return errors.Join(integrityErr, err)
+		return false, err
 	}
 	if m.Provider != s.provider || !ValidVersion(m.Version) {
-		return errors.Join(integrityErr, errors.New("invalid database manifest"))
+		return false, errors.New("invalid database manifest")
 	}
 	s.mu.RLock()
 	same := s.city != nil && s.manifest.Version == m.Version
 	s.mu.RUnlock()
 	if same {
-		return integrityErr
+		return false, nil
 	}
 	if err := s.loadSnapshot(m); err != nil {
-		return errors.Join(integrityErr, err)
+		return false, err
 	}
-	// A valid replacement also recovers an unhealthy previous snapshot.
-	return nil
+	return true, nil
 }
 
 // verifyLoaded runs under reloadMu, with hashing and reader validation outside
@@ -139,7 +168,11 @@ func (s *Store) verifyLoaded() error {
 		// corrupt bytes. Reopen and validate before restoring readiness.
 		return s.loadSnapshot(loaded)
 	}
-	if err := inventory.Verify(filepath.Join(s.dir, loaded.Version), loaded.Files, inventory.Specs(loaded.Provider, loaded.Hybrid, loaded.IPInfo)); err != nil {
+	if err := inventory.Verify(filepath.Join(s.dir, loaded.Version), loaded.Files, loaded.Specs()); err != nil {
+		// Publication and cleanup may have happened while hashing.
+		if replaced, _ := s.loadPublished(); replaced {
+			return nil
+		}
 		s.mu.Lock()
 		s.integrityFailed = true
 		s.mu.Unlock()
@@ -155,82 +188,76 @@ func (s *Store) verifyLoaded() error {
 // holding its write lock so concurrent lookups cannot use closed mappings.
 // The caller holds reloadMu.
 func (s *Store) loadSnapshot(m Manifest) error {
+	dir := filepath.Join(s.dir, m.Version)
 	if len(m.Files) > 0 {
-		if err := inventory.Verify(filepath.Join(s.dir, m.Version), m.Files, inventory.Specs(m.Provider, m.Hybrid, m.IPInfo)); err != nil {
+		if err := inventory.Verify(dir, m.Files, m.Specs()); err != nil {
 			return err
 		}
 	}
-	c, a, err := OpenPair(filepath.Join(s.dir, m.Version), s.provider)
+	next, err := openReaders(dir, m)
 	if err != nil {
 		return err
 	}
-	var fc, fa *maxminddb.Reader
-	if s.provider == "maxmind" && m.Hybrid {
-		fc, fa, err = OpenPair(filepath.Join(s.dir, m.Version, "dbip"), "dbip")
-		if err != nil {
-			c.Close()
-			a.Close()
-			return fmt.Errorf("hybrid fallback validation: %w", err)
-		}
-	}
-	var info *maxminddb.Reader
-	if s.provider == "maxmind" && m.IPInfo {
-		info, err = OpenIPInfo(filepath.Join(s.dir, m.Version, "IPinfo.mmdb"))
-		if err != nil {
-			c.Close()
-			a.Close()
-			if fc != nil {
-				fc.Close()
-				fa.Close()
-			}
-			return fmt.Errorf("IPinfo validation: %w", err)
-		}
-	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	oldC, oldA := s.city, s.asn
-	oldInfo := s.ipinfo
-	oldFC, oldFA := s.fallbackCity, s.fallbackASN
-	s.city, s.asn, s.manifest = c, a, m
-	s.fallbackCity, s.fallbackASN = fc, fa
-	s.ipinfo = info
+	old := s.readers
+	s.readers, s.manifest = next, m
 	s.integrityFailed = false
 	s.integrityAt = time.Time{}
 	if len(m.Files) > 0 {
 		s.integrityAt = time.Now().UTC()
 	}
-	if oldC != nil {
-		oldC.Close()
-		oldA.Close()
-	}
-	if oldFC != nil {
-		oldFC.Close()
-		oldFA.Close()
-	}
-	if oldInfo != nil {
-		oldInfo.Close()
-	}
+	old.close()
 	return nil
 }
+
+// openReaders opens and validates the databases of one snapshot.
+func openReaders(dir string, m Manifest) (r readers, err error) {
+	defer func() {
+		if err != nil {
+			r.close()
+		}
+	}()
+	if r.city, r.asn, err = OpenPair(dir, m.Provider); err != nil {
+		return r, err
+	}
+	if m.Provider == "maxmind" && m.Hybrid {
+		if r.fallbackCity, r.fallbackASN, err = OpenPair(filepath.Join(dir, "dbip"), "dbip"); err != nil {
+			return r, fmt.Errorf("hybrid fallback validation: %w", err)
+		}
+	}
+	if m.Provider == "maxmind" && m.IPInfo {
+		if r.ipinfo, err = OpenIPInfo(filepath.Join(dir, "IPinfo.mmdb")); err != nil {
+			return r, fmt.Errorf("IPinfo validation: %w", err)
+		}
+	}
+	r.lists = map[string][]netip.Prefix{}
+	for _, spec := range inventory.ListSpecs(m.Lists) {
+		blocks, err := ReadList(filepath.Join(dir, filepath.FromSlash(spec.Path)))
+		if err != nil {
+			return r, fmt.Errorf("%s address list validation: %w", spec.Provider, err)
+		}
+		r.lists[spec.Edition] = append(r.lists[spec.Edition], blocks...)
+	}
+	for kind, blocks := range r.lists {
+		r.lists[kind] = mergeBlocks(blocks)
+	}
+	return r, nil
+}
+
+func (r readers) close() {
+	for _, db := range []*maxminddb.Reader{r.city, r.asn, r.fallbackCity, r.fallbackASN, r.ipinfo} {
+		if db != nil {
+			db.Close()
+		}
+	}
+}
+
 func (s *Store) Close() {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if s.city != nil {
-		s.city.Close()
-		s.asn.Close()
-		s.city = nil
-		s.asn = nil
-	}
-	if s.fallbackCity != nil {
-		s.fallbackCity.Close()
-		s.fallbackASN.Close()
-		s.fallbackCity = nil
-		s.fallbackASN = nil
-	}
-	if s.ipinfo != nil {
-		s.ipinfo.Close()
-		s.ipinfo = nil
-	}
+	s.readers.close()
+	s.readers = readers{}
 }
 
 func (s *Store) IPInfoStats() (bool, uint) {
@@ -271,25 +298,35 @@ func (s *Store) Stats() (Manifest, uint, uint) {
 // Pointer coordinates distinguish missing data from valid zero coordinates.
 type cityRecord struct {
 	Continent struct {
-		Code  string            `maxminddb:"code"`
-		Names map[string]string `maxminddb:"names"`
+		Code  string     `maxminddb:"code"`
+		Names placeNames `maxminddb:"names"`
 	} `maxminddb:"continent"`
 	Country struct {
-		Code  string            `maxminddb:"iso_code"`
-		Names map[string]string `maxminddb:"names"`
+		Code  string     `maxminddb:"iso_code"`
+		Names placeNames `maxminddb:"names"`
 	} `maxminddb:"country"`
+	RegisteredCountry struct {
+		Code  string     `maxminddb:"iso_code"`
+		Names placeNames `maxminddb:"names"`
+	} `maxminddb:"registered_country"`
 	Subdivisions []struct {
-		Code  string            `maxminddb:"iso_code"`
-		Names map[string]string `maxminddb:"names"`
+		Code  string     `maxminddb:"iso_code"`
+		Names placeNames `maxminddb:"names"`
 	} `maxminddb:"subdivisions"`
 	City struct {
-		Names map[string]string `maxminddb:"names"`
+		Names placeNames `maxminddb:"names"`
 	} `maxminddb:"city"`
 	Location struct {
-		Latitude  *float64 `maxminddb:"latitude"`
-		Longitude *float64 `maxminddb:"longitude"`
-		Timezone  string   `maxminddb:"time_zone"`
+		Latitude       *float64 `maxminddb:"latitude"`
+		Longitude      *float64 `maxminddb:"longitude"`
+		AccuracyRadius *uint16  `maxminddb:"accuracy_radius"`
+		Timezone       string   `maxminddb:"time_zone"`
 	} `maxminddb:"location"`
+}
+
+// placeNames skips the other languages, which would slow down every lookup.
+type placeNames struct {
+	English string `maxminddb:"en"`
 }
 type asnRecord struct {
 	ASN uint   `maxminddb:"autonomous_system_number"`
@@ -314,9 +351,9 @@ func (s *Store) lookup(ip netip.Addr, probeAll bool) (response Response, lookupE
 	var c cityRecord
 	var a asnRecord
 	nip := net.IP(ip.AsSlice())
-	lookup := func(db *maxminddb.Reader, record any, source string) (bool, error) {
+	lookup := func(db *maxminddb.Reader, record any, source string) (*net.IPNet, bool, error) {
 		start := time.Now()
-		_, found, err := db.LookupNetwork(nip, record)
+		network, found, err := db.LookupNetwork(nip, record)
 		elapsed := time.Since(start)
 		switch source {
 		case "maxmind":
@@ -329,19 +366,20 @@ func (s *Store) lookup(ip netip.Addr, probeAll bool) (response Response, lookupE
 			timing.IPInfo += elapsed
 			timing.IPInfoCalled = true
 		}
-		return found, err
+		return network, found, err
 	}
-	foundCity, err := lookup(s.city, &c, s.provider)
+	_, foundCity, err := lookup(s.city, &c, s.provider)
 	if err != nil {
 		return Response{}, err
 	}
-	foundASN, err := lookup(s.asn, &a, s.provider)
+	registered := c.RegisteredCountry
+	network, foundASN, err := lookup(s.asn, &a, s.provider)
 	if err != nil {
 		return Response{}, err
 	}
-	if s.fallbackCity != nil && (probeAll || c.City.Names["en"] == "") {
+	if s.fallbackCity != nil && (probeAll || c.City.Names.English == "") {
 		var fallback cityRecord
-		found, err := lookup(s.fallbackCity, &fallback, "dbip")
+		_, found, err := lookup(s.fallbackCity, &fallback, "dbip")
 		if err != nil {
 			return Response{}, err
 		}
@@ -352,20 +390,21 @@ func (s *Store) lookup(ip netip.Addr, probeAll bool) (response Response, lookupE
 	}
 	if s.fallbackASN != nil && (probeAll || a.ASN == 0) {
 		var fallback asnRecord
-		found, err := lookup(s.fallbackASN, &fallback, "dbip")
+		fallbackNetwork, found, err := lookup(s.fallbackASN, &fallback, "dbip")
 		if err != nil {
 			return Response{}, err
 		}
 		if a.ASN == 0 && found && fallback.ASN != 0 {
-			a = fallback
+			a, network = fallback, fallbackNetwork
 			foundASN = true
 		}
 	}
 	var info ipinfoRecord
+	var infoNetwork *net.IPNet
 	foundInfo := false
 	if s.ipinfo != nil {
 		var err error
-		foundInfo, err = lookup(s.ipinfo, &info, "ipinfo")
+		infoNetwork, foundInfo, err = lookup(s.ipinfo, &info, "ipinfo")
 		if err != nil {
 			return Response{}, err
 		}
@@ -373,28 +412,47 @@ func (s *Store) lookup(ip netip.Addr, probeAll bool) (response Response, lookupE
 	if !foundCity && !foundASN && (!foundInfo || asnNumber(info.ASN) == 0) {
 		return Response{}, ErrNotFound
 	}
-	r := Response{IP: ip.String(), Success: true, Type: "IPv6", Readme: "/docs"}
+	r := Response{IP: ip.String(), Success: true, Type: "IPv6"}
 	if ip.Is4() {
 		r.Type = "IPv4"
 	}
-	r.Continent = str(c.Continent.Names["en"])
+	r.Continent = str(c.Continent.Names.English)
 	r.ContinentCode = str(c.Continent.Code)
-	r.Country = str(c.Country.Names["en"])
+	r.Country = str(c.Country.Names.English)
 	r.CountryCode = str(c.Country.Code)
-	r.City = str(c.City.Names["en"])
+	r.City = str(c.City.Names.English)
 	if len(c.Subdivisions) > 0 {
-		r.Region = str(c.Subdivisions[0].Names["en"])
+		r.Region = str(c.Subdivisions[0].Names.English)
 		r.RegionCode = str(c.Subdivisions[0].Code)
 	}
 	r.Latitude = c.Location.Latitude
 	r.Longitude = c.Location.Longitude
+	r.AccuracyRadius = c.Location.AccuracyRadius
+	r.RegisteredCountry = str(registered.Names.English)
+	r.RegisteredCountryCode = str(registered.Code)
 	r.Timezone.ID = str(c.Location.Timezone)
+	// Without a city the coordinates are only the middle of a region or country,
+	// which can be in a different timezone.
+	if r.Timezone.ID == nil && r.City != nil && r.Latitude != nil && r.Longitude != nil {
+		r.Timezone.ID = str(zoneAt(*r.Latitude, *r.Longitude))
+		r.TimezoneFromMap = r.Timezone.ID != nil
+	}
 	if a.ASN != 0 {
 		r.Connection.ASN = &a.ASN
+	} else {
+		network = infoNetwork
 	}
 	r.Connection.Org = str(a.Org)
 	if foundInfo {
 		r.IPInfoUsed = enrichNetwork(&r, info, s.ispFromASN)
+	}
+	if r.Connection.ASN != nil {
+		r.Connection.Network = str(network.String())
+	}
+	if len(s.lists) > 0 {
+		start := time.Now()
+		r.Security = s.security(ip)
+		timing.Lists, timing.ListsCalled = time.Since(start), true
 	}
 	enrich(&r, time.Now())
 	return r, nil
@@ -403,7 +461,7 @@ func (s *Store) lookup(ip netip.Addr, probeAll bool) (response Response, lookupE
 // Prefer a full fallback location only when it provides a city (or a missing
 // country). Never stitch fallback city names onto unrelated primary coordinates.
 func useFallback(primary, fallback cityRecord) bool {
-	return primary.City.Names["en"] == "" && (fallback.City.Names["en"] != "" || (primary.Country.Code == "" && fallback.Country.Code != ""))
+	return primary.City.Names.English == "" && (fallback.City.Names.English != "" || (primary.Country.Code == "" && fallback.Country.Code != ""))
 }
 
 func selectLocation(primary, fallback cityRecord) cityRecord {

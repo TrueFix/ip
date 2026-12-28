@@ -10,6 +10,7 @@ database server. Pick one option below; both use `mayankfawkes/ip:latest`.
 | DB-IP | **No** | Standalone location + ASN data, or fallback in MaxMind mode |
 | MaxMind | **Yes:** account ID + license key | Primary location + ASN data with DB-IP fallback |
 | IPinfo Lite | **Yes:** download token, plus MaxMind credentials for the current mode | Optional network/domain enrichment, not a standalone location provider |
+| Address lists | **No** | `security` flags for Tor, iCloud Private Relay and cloud servers, included in both options |
 
 For each source's variables, required values, defaults and ISP examples, see
 [environment variables](docs/ENVIRONMENT.md).
@@ -23,7 +24,8 @@ docker compose pull
 docker compose up -d
 ```
 
-That’s it. No credentials or `.env` required. This mode uses DB-IP only.
+That’s it. No credentials or `.env` required. This mode uses DB-IP only for
+location and ASN data.
 
 ### 🔵 MaxMind + DB-IP — two required credentials
 
@@ -72,6 +74,12 @@ Get a free token at [ipinfo.io](https://ipinfo.io/signup). The updater rejects
 To explicitly use the network operator’s name as an ISP approximation, also set
 `ISP_FROM_ASN=true`; it is not independently verified retail ISP data.
 
+### Optional · Turn off address lists
+
+The updater also downloads short [address lists](docs/REFERENCE.md#address-lists)
+from the Tor Project, Apple and seven cloud companies. To contact none of those
+sites, add `SECURITY_LISTS=false` to `.env`. The `security` fields are then `null`.
+
 ## 2 · Check it
 
 ```bash
@@ -86,7 +94,8 @@ volume; **don’t use `docker compose down -v` during upgrades**.
 
 The API binds to loopback by default. Put HTTPS/Nginx in front for public access;
 configure `TRUSTED_PROXIES` for the actual ingress CIDRs and sanitize forwarded
-headers. Port **9090 stays private**, not published by either template.
+headers. myip has no built-in rate limiting, so limit traffic at the proxy. Port
+**9090 stays private**, not published by either template.
 
 ## 3 · Update or pin a version
 
@@ -98,28 +107,6 @@ docker compose up -d
 To pin a release instead of `latest`, edit **both** `image:` entries in
 `compose.yml`, for example to `mayankfawkes/ip:v1.0.0`. Host port, bind address
 and storage are configured directly in Compose, not through `.env`.
-
-### Optional · Enable or disable rate limiting
-
-| Variable | Default | Effect |
-| --- | --- | --- |
-| `RATELIMIT_ENABLE` | `true` | `false` disables all built-in RPM/RPS limits, capacity restrictions and client tracking. |
-| `RATE_LIMIT_RPM` | `300` | Rolling-minute request budget per client when limiting is enabled. |
-
-To disable limiting, add this to `.env` beside `compose.yml`:
-
-```dotenv
-RATELIMIT_ENABLE=false
-```
-
-Then run `docker compose up -d`. To re-enable, set `RATELIMIT_ENABLE=true`
-and run the command again. Use a positive `RATE_LIMIT_RPM` (for example `300`)
-to admit requests. When enabled, RPM `0` rejects every rate-limited request with
-HTTP 429. Only `RATELIMIT_ENABLE=false` disables limiting.
-
-The switch requires **v0.1.4 or newer**: older images ignore the boolean setting.
-Pull an updated image before relying on it. Keep edge-level protection
-for a public service; this setting does not change Cloudflare/Nginx limits.
 
 These are standalone, simplified templates—not Compose override files. Choose
 one and save it as `compose.yml`. Keep the same deployment directory/volume

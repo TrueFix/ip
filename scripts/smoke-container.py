@@ -55,6 +55,22 @@ with tempfile.TemporaryDirectory(prefix="myip-smoke-") as temporary:
             assert result["readme"] == origin + "/docs"
             assert response.headers["Cache-Control"] == "no-store"
             assert "dbip;dur=" in response.headers["Server-Timing"]
+            assert result["timezone"]["current_time"] and result["currency"]["code"] == "GBP"
+            assert result["security"] == {"tor": None, "relay": None, "hosting": None}
+        try:
+            urllib.request.urlopen(origin + "/10.0.0.1", timeout=5)
+            raise AssertionError("reserved address accepted")
+        except urllib.error.HTTPError as error:
+            assert error.code == 400 and json.load(error)["code"] == "reserved_ip"
+        with urllib.request.urlopen(origin + "/docs", timeout=5) as response:
+            docs = json.load(response)
+            assert docs["name"] == "myip" and len(docs["security_lists"]["hosting"]) == 7
+        for path, text in (("/docs", origin + "/8.8.8.8"), ("/docs/security", docs["security_lists"]["tor"][0])):
+            page = urllib.request.Request(origin + path, headers={"Accept": "text/html"})
+            with urllib.request.urlopen(page, timeout=5) as response:
+                assert response.headers["Content-Type"].startswith("text/html")
+                html = response.read().decode()
+                assert "/docs/assets/" in html and text in html
         metrics = docker("exec", NAME, "wget", "-qO-", "http://127.0.0.1:9090/metrics",
                          capture_output=True, text=True).stdout
         assert "myip_build_info" in metrics
@@ -62,7 +78,7 @@ with tempfile.TemporaryDirectory(prefix="myip-smoke-") as temporary:
         docker("stop", "--time", "30", NAME, stdout=subprocess.DEVNULL)
         code = docker("inspect", "--format", "{{.State.ExitCode}}", NAME, capture_output=True, text=True).stdout.strip()
         assert code == "0", "API did not shut down cleanly"
-        print("Non-root, read-only API image: lookup, health, metrics and graceful shutdown passed.")
+        print("Non-root, read-only API image: lookup, docs, health, metrics and graceful shutdown passed.")
     finally:
         if started:
             subprocess.run(["docker", "rm", "-f", NAME], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)

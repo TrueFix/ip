@@ -10,6 +10,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"strings"
 	"time"
 
 	"github.com/TrueFix/myip/internal/inventory"
@@ -29,6 +30,13 @@ type Run struct {
 	ErrorCode  string `json:"error_code,omitempty"`
 }
 
+// fileURI also gives Windows paths the leading slash that SQLite requires, as in
+// file:///C:/data/state.sqlite.
+func fileURI(path, query string) string {
+	u := url.URL{Scheme: "file", Path: "/" + strings.TrimPrefix(filepath.ToSlash(path), "/"), RawQuery: query}
+	return u.String()
+}
+
 func Open(dir string) (*DB, error) {
 	path, err := filepath.Abs(filepath.Join(dir, Filename))
 	if err != nil {
@@ -39,8 +47,7 @@ func Open(dir string) (*DB, error) {
 		return nil, err
 	}
 	f.Close()
-	u := url.URL{Scheme: "file", Path: path}
-	db, err := sql.Open("sqlite", u.String()+"?_pragma=busy_timeout(5000)&_pragma=foreign_keys(1)")
+	db, err := sql.Open("sqlite", fileURI(path, "_pragma=busy_timeout(5000)&_pragma=foreign_keys(1)"))
 	if err != nil {
 		return nil, err
 	}
@@ -98,7 +105,7 @@ func (d *DB) Recover(version string, id int64) error {
 			return err
 		}
 		if count != 1 {
-			return errors.New("published snapshot audit record is missing; restore audit history before updating")
+			return errors.New("published snapshot audit record is missing; restore state.sqlite or start a new history (docs/REFERENCE.md, \"Recovering lost audit history\")")
 		}
 	}
 	_, err := d.db.Exec(`UPDATE update_runs SET status=CASE WHEN id=? AND snapshot=? THEN 'success' ELSE 'interrupted' END, finished_at=? WHERE status IN ('running','prepared')`, id, version, time.Now().UTC().Format(time.RFC3339Nano))
@@ -153,8 +160,7 @@ func History(dir string) ([]Run, error) {
 	if err != nil {
 		return nil, err
 	}
-	u := url.URL{Scheme: "file", Path: path}
-	db, err := sql.Open("sqlite", u.String()+"?mode=ro&_pragma=busy_timeout(5000)")
+	db, err := sql.Open("sqlite", fileURI(path, "mode=ro&_pragma=busy_timeout(5000)"))
 	if err != nil {
 		return nil, err
 	}
