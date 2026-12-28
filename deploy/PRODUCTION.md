@@ -73,12 +73,12 @@ Do not copy a live SQLite file blindly or retain provider data indefinitely.
 2. Run `make check`, `make audit`, the image smoke test and workflow actionlint.
    Push the reviewed commit to `main` and wait for the verification job to pass
    before tagging. Main/manual runs verify only; they do not publish artifacts.
-3. Cross-build/checksum all targets with `make release VERSION=v1.0.0`.
+3. Cross-build/checksum all targets with `make release VERSION=v2.0.0`.
 4. Commit the reviewed changes, create the SemVer tag, and push atomically:
 
    ```sh
-   git tag -a v1.0.0 -m 'Release v1.0.0'
-   git push --atomic origin main refs/tags/v1.0.0
+   git tag -a v2.0.0 -m 'Release v2.0.0'
+   git push --atomic origin main refs/tags/v2.0.0
    ```
 
 5. Verify both publishing jobs, Docker tags, GitHub assets and checksums. Test
@@ -98,7 +98,7 @@ GitHub release notes come only from the matching version's section in
 `CHANGELOG.md`, excluding its heading and all other versions. Missing, empty or
 duplicate version sections fail publication. Reruns refresh the same notes;
 commit-generated notes are not appended. Preview with
-`python3 scripts/release-notes.py v1.0.0`.
+`python3 scripts/release-notes.py v2.0.0`.
 
 ## Release artifacts
 
@@ -118,4 +118,4 @@ restart them or run a separate updater. Only the legacy
 `UPDATE_ON_START=false` and keep credentials out of the API's environment.
 
 Version metadata is available through `--version`, `/docs` and
-`myip_build_info`. Build locally with `make build VERSION=v1.0.0`.
+`myip_build_info`. Build locally with `make build VERSION=v2.0.0`.

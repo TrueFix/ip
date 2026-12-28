@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## v2.0.0 — 2026-12-28
 
 - **Breaking:** remove built-in rate limiting, its `RATELIMIT_ENABLE` and `RATE_LIMIT_*` settings (now ignored) and the `myip_rate_limit_*` metrics. Limit public traffic at your reverse proxy.
 - Build with Go 1.27.5, which fixes known vulnerabilities in Go's standard library, and require it for builds from source.
@@ -14,7 +14,7 @@
 - Serve a documentation website at `/docs` in browsers, with a live lookup, tested examples, a field reference and a page naming the source of every security flag. Other clients still receive JSON, which links to the same sources under `security_lists`. Set `ENABLE_DOCS=false` to turn `/docs` off.
 - Indent JSON responses with four spaces and stop escaping `&`, `<` and `>`, so they are readable without a formatter.
 - Correct calling codes for Vatican City, Western Sahara and Saint Helena.
-- Add `security.tor`, `security.relay` and `security.hosting` to lookups, from address lists that the Tor Project, Apple and seven cloud companies publish. Updates now download these lists; set `SECURITY_LISTS=false` to contact none of those sites. v1.0.0 and older cannot read snapshots that contain lists, so follow the [rollback steps](deploy/PRODUCTION.md#updates-and-rollback) before downgrading.
+- Add `security.tor`, `security.relay` and `security.hosting` to lookups, from address lists that the Tor Project, Apple and seven cloud companies publish. Updates now download these lists; set `SECURITY_LISTS=false` to contact none of those sites. v1.0.0 and older cannot read snapshots that contain lists, so follow the [rollback steps](https://github.com/TrueFix/ip/blob/v2.0.0/deploy/PRODUCTION.md#updates-and-rollback) before downgrading.
 - Add `accuracy_radius`, `registered_country`, `registered_country_code`, `currency`, `connection.network` and `timezone.current_time` to lookups.
 - Fill in missing timezones offline from the city's coordinates, and recognize common English region names for `region_code`. Over 128,000 routed IPv4 addresses in MaxMind mode, missing timezones fell from 36% to 0% and missing region codes from 15% to 2%.
 - Add a stable `code`, such as `invalid_ip` or `reserved_ip`, to JSON errors.
