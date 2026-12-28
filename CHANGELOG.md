@@ -1,5 +1,11 @@
 # Changelog
 
+## v2.0.1 — 2026-12-28
+
+- Update SQLite, used for update history, to modernc.org/sqlite v1.64.0, flock to v0.13.2 and golang.org/x/text to v0.45.0.
+- Update the runtime image to Alpine 3.25 and build the documentation website with Node.js 26.
+- Upgrade the pinned Go setup and Docker login Actions.
+
 ## v2.0.0 — 2026-12-28
 
 - **Breaking:** remove built-in rate limiting, its `RATELIMIT_ENABLE` and `RATE_LIMIT_*` settings (now ignored) and the `myip_rate_limit_*` metrics. Limit public traffic at your reverse proxy.

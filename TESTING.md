@@ -32,9 +32,9 @@ with private credentials. Do not publish logs containing credentials.
 ## Release binaries
 
 ```sh
-make release VERSION=v2.0.0
-(cd dist && sha256sum -c SHA256SUMS-v2.0.0.txt)
-./dist/myip-v2.0.0-linux-amd64 --version
+make release VERSION=v2.0.1
+(cd dist && sha256sum -c SHA256SUMS-v2.0.1.txt)
+./dist/myip-v2.0.1-linux-amd64 --version
 ```
 
 The [target manifest](scripts/release-targets.txt) defines 20 raw API executables.
