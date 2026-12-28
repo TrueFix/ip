@@ -1,4 +1,4 @@
-FROM --platform=$BUILDPLATFORM node:24-alpine AS site
+FROM --platform=$BUILDPLATFORM node:26-alpine AS site
 WORKDIR /src/site
 COPY site/package.json site/package-lock.json ./
 RUN npm ci
