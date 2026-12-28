@@ -3,6 +3,7 @@
 ## Unreleased
 
 - **Breaking:** remove built-in rate limiting, its `RATELIMIT_ENABLE` and `RATE_LIMIT_*` settings (now ignored) and the `myip_rate_limit_*` metrics. Limit public traffic at your reverse proxy.
+- Build with Go 1.27.5, which fixes known vulnerabilities in Go's standard library, and require it for builds from source.
 - Fetch new databases from the enabled sources each time a native `myip` starts, in the background. Set `UPDATE_ON_START=false` to turn it off; the Docker image does, because its updater container already fetches on start.
 - Read `.env` from the current directory in the native `myip`, `updater` and `bench` commands. Exported variables take priority.
 - Download MaxMind databases without the separate `geoipupdate` program, and say whether a failure was caused by credentials, permissions, the daily limit or the network. Only the legacy `GEOIPUPDATE_CONFIG_FILE` still needs the program.
